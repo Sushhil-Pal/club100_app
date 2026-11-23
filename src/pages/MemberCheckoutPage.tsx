@@ -5,6 +5,7 @@ import { useMembershipSelection } from "../context/MembershipContext";
 import { apiGet } from "../services/api";
 import { getCheckoutQuote, createMemberCheckout, verifyMemberCheckout, type MemberOrder, getMemberCheckoutState, resumeMemberCheckout } from "../services/commerceService";
 import { getHybridQuote, getHybridState, createHybridOrder, resumeHybridOrder } from "../services/hybridCommerceService";
+import { ONLINE_PLANS, isOnlinePlan, onlinePlanName } from "../config/onlinePlans";
 
 type TrialProgram = {id:string;name:string};
 type RazorpayResponse = {razorpay_payment_id:string;razorpay_order_id:string;razorpay_signature:string};
@@ -32,7 +33,11 @@ export default function MemberCheckoutPage(){
  const [params,setParams]=useSearchParams();
  const {memberships,selectedEnrollmentId,refresh}=useMembershipSelection();
  const selected=memberships.find(m=>m.enrollmentId===selectedEnrollmentId);
- const isRenewal=selected?.planCode==="self"&&!selected.isTrial&&selected.status==="Active"&&selected.program===(params.get("program")||selected.program);
+ const requestedPlan=params.get("plan");
+ const planKey=isOnlinePlan(requestedPlan)?requestedPlan:"self";
+ const isSelf=planKey==="self";
+ const invalidPlan=requestedPlan!==null&&!isOnlinePlan(requestedPlan);
+ const isRenewal=selected?.planCode===planKey&&!selected.isTrial&&selected.status==="Active"&&selected.program===(params.get("program")||selected.program);
  const program=params.get("program")||selected?.program||"";
  const months=Number(params.get("months")||3);
  const validMonths=[1,3,6,12].includes(months);
@@ -45,11 +50,11 @@ export default function MemberCheckoutPage(){
  const [awaiting,setAwaiting]=useState<MemberOrder|null>(null);
  const queryClient=useQueryClient();
  const programs=useQuery({queryKey:["checkout-programs"],queryFn:()=>apiGet<{programs:TrialProgram[]}>("/api/method/club100_core.api.self_trial.self_trial_programs")});
- const state=useQuery({queryKey:["member-checkout-state",program],queryFn:()=>getMemberCheckoutState(program),enabled:!!program,retry:false,refetchOnWindowFocus:true});
- const quote=useQuery({queryKey:["checkout-quote",program,months],queryFn:()=>getCheckoutQuote(program,months),enabled:!!program&&validMonths,retry:false});
- const hybridQuote=useQuery({queryKey:["hybrid-checkout-quote",program,months],queryFn:()=>getHybridQuote(program,months),enabled:!!program&&validMonths,retry:false});
- const hybridState=useQuery({queryKey:["hybrid-checkout-state",program],queryFn:()=>getHybridState(program),enabled:!!program,retry:false,refetchOnWindowFocus:true});
- const hybridEnabled=hybridQuote.data?.enabled===true;
+ const state=useQuery({queryKey:["member-checkout-state",program,planKey],queryFn:()=>getMemberCheckoutState(program,planKey),enabled:!!program&&!invalidPlan,retry:false,refetchOnWindowFocus:true});
+ const quote=useQuery({queryKey:["checkout-quote",program,months,planKey],queryFn:()=>getCheckoutQuote(program,months,planKey),enabled:!!program&&validMonths&&!invalidPlan,retry:false});
+ const hybridQuote=useQuery({queryKey:["hybrid-checkout-quote",program,months,planKey],queryFn:()=>getHybridQuote(program,months),enabled:isSelf&&!!program&&validMonths&&!invalidPlan,retry:false});
+ const hybridState=useQuery({queryKey:["hybrid-checkout-state",program,planKey],queryFn:()=>getHybridState(program),enabled:isSelf&&!!program&&!invalidPlan,retry:false,refetchOnWindowFocus:true});
+ const hybridEnabled=isSelf&&hybridQuote.data?.enabled===true;
  const hybridPending=hybridState.data?.hybrid===true && hybridState.data.state!=="none";
  const hybridWallet=Number(hybridWalletInput);
  const unbackedCorporate=Number(hybridQuote.data?.unbackedBySource?.Corporate||0);
@@ -65,7 +70,7 @@ export default function MemberCheckoutPage(){
    || hybridWallet>Number(hybridQuote.data?.displayedFundedBalance||0)
    || hybridGatewayDue<0 || (hybridGatewayDue>0&&hybridGatewayDue<1)
    || (hybridGatewayDue===0&&hybridPromotion>0) || !Number.isFinite(hybridGatewayDue));
- useEffect(()=>{setError("");setAwaiting(null);setUseWallet(false);setHybridWalletInput("0");setPromotionInput("0")},[program,months]);
+ useEffect(()=>{setError("");setConfirmed(null);setAwaiting(null);setUseWallet(false);setHybridWalletInput("0");setPromotionInput("0")},[program,months,planKey]);
  const walletAvailable=Number(quote.data?.wallet?.available||0);
  const gross=Number(quote.data?.amountPayable||0);
  const walletApplied=!hybridEnabled&&useWallet&&quote.data?.wallet?.enabled?Math.min(walletAvailable,gross):0;
@@ -79,10 +84,10 @@ export default function MemberCheckoutPage(){
       await queryClient.invalidateQueries({queryKey:["my-enrollments"]});await queryClient.invalidateQueries({queryKey:["my-wallet"]});await state.refetch();refresh();setBusy(false);return;
     }
     await loadRazorpay();
-    if(order.mode!=="test"||!order.key_id||!order.order_id||!order.amount||!order.currency)throw new Error("Local validation requires Razorpay test mode. Payment was not opened.");
+    if(!["test","live"].includes(order.mode||"")||!order.key_id||!order.order_id||!order.amount||!order.currency)throw new Error("Invalid payment configuration. Payment was not opened.");
     if(!window.Razorpay)throw new Error("Razorpay checkout unavailable");
     const instance=new window.Razorpay({key:order.key_id,amount:order.amount,currency:order.currency,
-      name:"Club100",description:`Self membership · ${months} month${months===1?"":"s"}`,order_id:order.order_id,
+      name:"Club100",description:`${onlinePlanName(planKey)} membership · ${months} month${months===1?"":"s"}`,order_id:order.order_id,
       handler:async(response:unknown)=>{
         setBusy(true);
         try{
@@ -100,7 +105,7 @@ export default function MemberCheckoutPage(){
     instance.open();setBusy(false);
  }
  async function pay(resume=false){
-   if(!program||busy)return;
+   if(!program||busy||invalidPlan)return;
    if(!resume&&(!validMonths||!quote.data))return;
    setBusy(true);setError("");
    try {
@@ -120,12 +125,12 @@ export default function MemberCheckoutPage(){
        if(!hybridEnabled)throw new Error("Hybrid checkout is currently unavailable");
        if(hybridGatewayDue===0&&hybridPromotion===0){
          // The normal wallet-only path settles with no Razorpay order.
-         order=await createMemberCheckout(program,months,hybridWallet);
+         order=await createMemberCheckout(program,months,hybridWallet,planKey);
        }else{
          order=await createHybridOrder(program,months,promotionInput,hybridWalletInput);
        }
      }else{
-       order=await createMemberCheckout(program,months,walletEligible?walletApplied:0);
+       order=await createMemberCheckout(program,months,walletEligible?walletApplied:0,planKey);
      }
      await state.refetch();await hybridState.refetch();
      await launch(order);
@@ -153,9 +158,10 @@ export default function MemberCheckoutPage(){
  }
  return (
   <main className="mx-auto max-w-2xl px-4 py-8">
-    <Link to="/membership-plans" className="text-sm font-semibold text-[#2F80ED] hover:text-[#1F6FD1]">← Membership plans</Link>
+    <Link to={`/membership-plans?program=${encodeURIComponent(program)}&plan=${encodeURIComponent(planKey)}`} className="text-sm font-semibold text-[#2F80ED] hover:text-[#1F6FD1]">← Membership plans</Link>
     <h1 className="mt-4 text-3xl font-bold text-[#12395B]">{isRenewal?"Review your renewal":"Review your membership"}</h1>
     <p className="mt-2 text-slate-600">Review your choices and the amount payable before continuing to secure checkout.</p>
+    {invalidPlan&&<p role="alert" className="mt-4 text-sm text-red-700">Unknown membership plan. Please select one of the listed plans before paying.</p>}
 
     {confirmed ? (
       <section className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
@@ -168,11 +174,19 @@ export default function MemberCheckoutPage(){
     ) : (
       <div className="mt-6 space-y-5 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
         <label className="block text-sm font-semibold text-[#12395B]">
+          Membership plan
+          <select className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900"
+            value={planKey} disabled={busy||!!awaiting} onChange={e=>setParams({program,months:String(months),plan:e.target.value})}>
+            {ONLINE_PLANS.map(plan=><option key={plan.code} value={plan.code}>{plan.name}</option>)}
+          </select>
+        </label>
+        <label className="block text-sm font-semibold text-[#12395B]">
           Fitness program
           <select
             className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 focus:border-[#2F80ED] focus:outline-none focus:ring-2 focus:ring-blue-100"
             value={program}
-            onChange={e=>setParams({program:e.target.value,months:String(months)})}
+            disabled={busy||!!awaiting}
+            onChange={e=>setParams({program:e.target.value,months:String(months),plan:planKey})}
           >
             <option value="">Select program</option>
             {programs.data?.programs.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
@@ -184,7 +198,8 @@ export default function MemberCheckoutPage(){
           <select
             className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 focus:border-[#2F80ED] focus:outline-none focus:ring-2 focus:ring-blue-100"
             value={months}
-            onChange={e=>setParams({program,months:e.target.value})}
+            disabled={busy||!!awaiting}
+            onChange={e=>setParams({program,months:e.target.value,plan:planKey})}
           >
             {[1,3,6,12].map(m=><option key={m} value={m}>{m} {m===1?"month":"months"}</option>)}
           </select>
@@ -194,12 +209,12 @@ export default function MemberCheckoutPage(){
         {quote.isError&&<p role="alert" className="text-sm text-red-700">{quote.error instanceof Error?quote.error.message:"Unable to prepare checkout"}</p>}
         {quote.data&&(
           <section className="space-y-3 rounded-xl bg-slate-50 p-4">
-            <h2 className="font-semibold text-[#12395B]">Self-Guided · {months} {months===1?"month":"months"}</h2>
+            <h2 className="font-semibold text-[#12395B]">{onlinePlanName(planKey)} · {months} {months===1?"month":"months"}</h2>
             <div className="flex items-center justify-between gap-3 text-sm text-slate-600">
               <span>Monthly equivalent</span><strong className="text-slate-900">{money(quote.data.monthlyEquivalent)}</strong>
             </div>
             <div className="flex items-center justify-between gap-3 text-sm text-slate-600">
-              <span>Paid membership begins</span><strong className="text-right text-[#12395B]">{friendlyDate(quote.data.paidStartDate)}</strong>
+              <span>Membership validity</span><strong className="text-right text-[#12395B]">{isSelf ? friendlyDate(quote.data.paidStartDate) : "Begins with your first scheduled training session"}</strong>
             </div>
             {!hybridEnabled&&quote.data.wallet?.enabled&&walletAvailable>0&&(
               <label className="flex items-center gap-3 rounded-lg border border-blue-100 bg-white p-3 text-sm">
@@ -294,12 +309,12 @@ export default function MemberCheckoutPage(){
         <button
           type="button"
           onClick={()=>void pay(false)}
-          disabled={busy||!quote.data||!!awaiting||state.isPending||hybridQuote.isPending||hybridState.isPending||state.data?.state!=="none"||!!hybridPending||hybridInvalid||(!hybridEnabled&&useWallet&&walletApplied>0&&!walletEligible)}
+          disabled={busy||invalidPlan||!quote.data||!!awaiting||state.isPending||(isSelf&&(hybridQuote.isPending||hybridState.isPending))||state.data?.state!=="none"||!!hybridPending||hybridInvalid||(!hybridEnabled&&useWallet&&walletApplied>0&&!walletEligible)}
           className="w-full rounded-xl bg-[#2F80ED] px-5 py-3 font-semibold text-white transition hover:bg-[#1F6FD1] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy?"Processing…":quote.data?`Pay ${money(hybridChoice?Math.max(0,hybridGatewayDue):walletEligible?gatewayDue:quote.data.amountPayable)} Securely`:"Pay Securely"}
         </button>
-        <p className="text-center text-xs font-medium text-amber-700">Razorpay Test Mode</p>
+        <p className="text-center text-xs text-slate-500">Payment is processed securely by Razorpay.</p>
         <p className="text-xs leading-5 text-slate-500">Membership becomes active on the scheduled start date after Club100 verifies captured payment with Razorpay. Club100 does not store card details.</p>
       </div>
     )}

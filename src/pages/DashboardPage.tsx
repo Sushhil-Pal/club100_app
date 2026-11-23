@@ -107,7 +107,12 @@ function getGreeting() {
 }
 
 function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNode }) {
-  const {selectedEnrollmentId}=useMembershipSelection();
+  const {memberships, selectedEnrollmentId}=useMembershipSelection();
+  const selectedMembership = memberships.find(m => m.enrollmentId === selectedEnrollmentId);
+  const waitingForTraining = !!selectedMembership &&
+    ["group", "group-plus", "focus", "coach"].includes(selectedMembership.planCode ?? "") &&
+    selectedMembership.status === "Scheduled";
+  const onboardingComplete = selectedMembership?.trainingOnboardingStatus === "Completed";
   // ---------------------------------------------------------
   // Queries
   // ---------------------------------------------------------
@@ -129,6 +134,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
       ],
 
       queryFn:()=>getCurrentProgram(selectedEnrollmentId),
+      enabled: !waitingForTraining,
     });
 
   const scheduleQuery =
@@ -138,6 +144,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
       ],
 
       queryFn:()=>getMemberSchedule(selectedEnrollmentId),
+      enabled: !waitingForTraining || onboardingComplete,
 
       refetchInterval:
         30000,
@@ -168,8 +175,8 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
 
   if (
     memberQuery.isLoading ||
-    programQuery.isLoading ||
-    scheduleQuery.isLoading ||
+    (!waitingForTraining && programQuery.isLoading) ||
+    ((!waitingForTraining || onboardingComplete) && scheduleQuery.isLoading) ||
     progressQuery.isLoading ||
     assessmentContextQuery.isLoading
   ) {
@@ -190,8 +197,8 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
 
   if (
     memberQuery.isError ||
-    programQuery.isError ||
-    scheduleQuery.isError ||
+    (!waitingForTraining && programQuery.isError) ||
+    ((!waitingForTraining || onboardingComplete) && scheduleQuery.isError) ||
     progressQuery.isError ||
     assessmentContextQuery.isError
   ) {
@@ -234,7 +241,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
 
   if (
     !member ||
-    !schedule ||
+    (!schedule && !waitingForTraining) ||
     !progress
   ) {
     return (
@@ -249,7 +256,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
   }
 
   const nextSession =
-    schedule.upcoming[0] ??
+    schedule?.upcoming?.[0] ??
     null;
 
   const firstName =
@@ -290,6 +297,27 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
         </div>
 
         {membershipBanner}
+        {selectedMembership && (
+          <section className="rounded-2xl bg-white p-5 shadow-sm" aria-label="Current membership">
+            <p className="text-sm font-semibold uppercase tracking-wide text-slate-500">Current membership</p>
+            <div className="mt-2 flex flex-wrap items-center gap-3">
+              <strong className="text-lg text-[#12395B]">{selectedMembership.plan ?? selectedMembership.planCode ?? "Club100 membership"}</strong>
+              <span className="rounded-full bg-blue-50 px-3 py-1 text-xs font-semibold text-[#2F80ED]">{selectedMembership.status}</span>
+            </div>
+            <p className="mt-1 text-sm text-slate-600">
+              {selectedMembership.program} · {selectedMembership!.startDate ? formatDate(selectedMembership!.startDate) : "To be confirmed"} – {selectedMembership!.endDate ? formatDate(selectedMembership!.endDate) : "To be confirmed"}
+            </p>
+            {waitingForTraining && onboardingComplete && (
+              <p className="mt-2 text-sm text-blue-700">Onboarding complete. Training begins {selectedMembership!.startDate ? formatDate(selectedMembership!.startDate) : "on the confirmed commencement date"}. Session access opens only when eligible.</p>
+            )}
+            {waitingForTraining && !onboardingComplete && (
+              <p className="mt-2 text-sm text-amber-700">Onboarding pending. Your paid training period has not started.</p>
+            )}
+            {!waitingForTraining && selectedMembership.planCode !== "self" && !selectedMembership.cohortId && (
+              <p className="mt-2 text-sm text-amber-700">Your membership is recorded. Live sessions will appear once a cohort and schedule are assigned.</p>
+            )}
+          </section>
+        )}
         <WalletSummaryCard />
 
         {/* --------------------------------------------------
@@ -404,7 +432,9 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
               )}
             </div>
 
-            <Link
+            {waitingForTraining ? (
+              <p className="mt-6 rounded-xl bg-blue-50 px-4 py-3 text-center text-sm font-medium text-blue-800">Session preview only. Joining is available once membership and session access become active.</p>
+            ) : <Link
               to={`/session/${nextSession.id}`}
               className={[
                 "mt-6 block w-full rounded-xl px-4 py-3 text-center font-semibold text-white transition",
@@ -430,7 +460,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
                   "Live"
                 ? "Join Live Session"
                 : "View Session"}
-            </Link>
+            </Link>}
 
             <Link
               to="/schedule"
@@ -477,7 +507,15 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
               Program
           ------------------------------------------------ */}
 
-          {program ? (
+          {waitingForTraining ? (
+            <section className="rounded-2xl bg-white p-6 shadow-sm">
+              <p className="text-sm font-semibold uppercase tracking-wide text-slate-500">My Program</p>
+              <h2 className="mt-3 text-xl font-semibold text-slate-900">{selectedMembership?.program}</h2>
+              <p className="mt-3 text-sm text-slate-600">{onboardingComplete ? "Training scheduled" : "Awaiting trainer and cohort assignment"}</p>
+              <p className="mt-2 text-sm text-slate-600">Training progress and attendance begin when your sessions start.</p>
+              <Link to="/program" className="mt-5 inline-block text-sm font-semibold text-[#2F80ED]">View Program →</Link>
+            </section>
+          ) : program ? (
             isSelfPlan &&
             assessmentContext?.plan ? (
               <section className="rounded-2xl bg-white p-6 shadow-sm">
@@ -1010,12 +1048,16 @@ export default function DashboardPage() {
       ? selectedMembership
       : null;
 
+  const scheduledTrainerLed = !!selectedMembership &&
+    ["group", "group-plus", "focus", "coach"].includes(selectedMembership.planCode ?? "") &&
+    selectedMembership.status === "Scheduled";
   const programQuery = useQuery({
     queryKey: ["current-program", selectedEnrollmentId],
     queryFn: () => getCurrentProgram(selectedEnrollmentId),
+    enabled: !loading && !scheduledTrainerLed,
   });
 
-  if (loading || programQuery.isLoading) {
+  if (loading || (!scheduledTrainerLed && programQuery.isLoading)) {
     return (
       <PageContainer>
         <div className="rounded-2xl bg-white p-6 shadow-sm text-slate-600">
@@ -1025,7 +1067,7 @@ export default function DashboardPage() {
     );
   }
 
-  if (error || programQuery.isError) {
+  if (error || (!scheduledTrainerLed && programQuery.isError)) {
     return (
       <PageContainer>
         <div className="rounded-2xl border border-red-200 bg-red-50 p-6 text-red-700">
@@ -1036,7 +1078,7 @@ export default function DashboardPage() {
   }
 
   const daysLeft = trial ? trialDaysRemaining(trial.endDate) : null;
-  const banner = scheduled ? (
+  const banner = scheduled && !scheduledTrainerLed ? (
     <section className="rounded-2xl border border-teal-200 bg-teal-50 p-5 text-teal-950 shadow-sm">
         <strong>Paid membership scheduled</strong>
         <p className="mt-1 text-sm">
@@ -1094,7 +1136,7 @@ export default function DashboardPage() {
       </section>
   ) : null;
 
-  if (!programQuery.data) {
+  if (!scheduledTrainerLed && !programQuery.data) {
     return <>{banner}<AssessmentOnlyDashboardPage /></>;
   }
 

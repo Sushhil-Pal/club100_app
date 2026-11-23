@@ -2,6 +2,7 @@ import { Link } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import PageContainer from "../components/layout/PageContainer";
 import { getMyPurchases } from "../services/purchaseHistoryService";
+import { onlinePlanName } from "../config/onlinePlans";
 
 const money = (amount: number) => `₹${Number(amount).toLocaleString("en-IN")}`;
 const date = (s: string | null) => s ? new Date(`${s}T00:00:00`).toLocaleDateString("en-IN", {day:"numeric",month:"short",year:"numeric"}) : "—";
@@ -18,7 +19,7 @@ export default function PurchaseHistoryPage() {
       {query.data?.purchases.length === 0 && <div className="rounded-2xl bg-white p-6 shadow-sm">No purchases yet. <Link to="/membership-plans" className="text-teal-700 underline">Explore membership plans</Link></div>}
       {query.data?.purchases.map(p=><div key={p.enrollmentId} className="rounded-2xl bg-white p-6 shadow-sm space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-lg font-bold text-[#12395B]">{p.program} · Self · {p.durationMonths} {p.durationMonths === 1 ? "month" : "months"}</h2>
+          <h2 className="text-lg font-bold text-[#12395B]">{p.program} · {onlinePlanName(p.plan)} · {p.durationMonths} {p.durationMonths === 1 ? "month" : "months"}</h2>
           <span className="rounded-lg bg-slate-100 px-3 py-1 text-sm font-semibold">{p.status} · {p.paymentStatus}</span>
         </div>
         <p className="font-semibold">{money(p.amountPayable)}</p>

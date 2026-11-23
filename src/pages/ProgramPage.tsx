@@ -296,7 +296,12 @@ function WeekSessionRow({
 }
 
 export default function ProgramPage() {
-  const {selectedEnrollmentId}=useMembershipSelection();
+  const {memberships, selectedEnrollmentId}=useMembershipSelection();
+  const selectedMembership = memberships.find(m => m.enrollmentId === selectedEnrollmentId);
+  const scheduledTrainerLed = !!selectedMembership &&
+    ["group", "group-plus", "focus", "coach"].includes(selectedMembership.planCode ?? "") &&
+    selectedMembership.status === "Scheduled";
+  const onboardingComplete = selectedMembership?.trainingOnboardingStatus === "Completed";
   // ---------------------------------------------------------
   // Queries
   // ---------------------------------------------------------
@@ -308,6 +313,7 @@ export default function ProgramPage() {
       ],
 
       queryFn:()=>getCurrentProgram(selectedEnrollmentId),
+      enabled: !scheduledTrainerLed,
     });
 
   const scheduleQuery =
@@ -317,6 +323,7 @@ export default function ProgramPage() {
       ],
 
       queryFn:()=>getMemberSchedule(selectedEnrollmentId),
+      enabled: !scheduledTrainerLed || onboardingComplete,
 
       refetchInterval:
         30000,
@@ -336,8 +343,8 @@ export default function ProgramPage() {
   // ---------------------------------------------------------
 
   if (
-    programQuery.isLoading ||
-    scheduleQuery.isLoading ||
+    (!scheduledTrainerLed && programQuery.isLoading) ||
+    ((!scheduledTrainerLed || onboardingComplete) && scheduleQuery.isLoading) ||
     assessmentContextQuery.isLoading
   ) {
     return (
@@ -356,8 +363,8 @@ export default function ProgramPage() {
   // ---------------------------------------------------------
 
   if (
-    programQuery.isError ||
-    scheduleQuery.isError ||
+    (!scheduledTrainerLed && programQuery.isError) ||
+    ((!scheduledTrainerLed || onboardingComplete) && scheduleQuery.isError) ||
     assessmentContextQuery.isError
   ) {
     return (
@@ -369,6 +376,33 @@ export default function ProgramPage() {
         </div>
       </PageContainer>
     );
+  }
+
+  if (scheduledTrainerLed) {
+    return <PageContainer>
+      <div className="space-y-6">
+        <h1 className="text-3xl font-bold text-[#12395B]">My Program</h1>
+        <section className="rounded-2xl bg-white p-6 shadow-sm space-y-3">
+          <h2 className="text-xl font-semibold text-[#12395B]">{selectedMembership!.program} · {selectedMembership!.plan}</h2>
+          <p className="text-sm font-semibold text-blue-700">{onboardingComplete ? "Onboarding complete — training scheduled" : "Onboarding pending"}</p>
+          <p className="text-sm text-slate-600">{onboardingComplete
+            ? `Training starts ${selectedMembership!.startDate ? formatDate(selectedMembership!.startDate) : "on the confirmed date"}; membership ends ${selectedMembership!.endDate ? formatDate(selectedMembership!.endDate) : "on the confirmed end date"}.`
+            : "Our team is arranging your trainer, cohort and schedule. Your paid training period has not started."}</p>
+          <p className="text-sm text-slate-600">Training progress and attendance will appear when training begins.</p>
+        </section>
+        <section className="rounded-2xl bg-white p-6 shadow-sm space-y-3">
+          <h2 className="text-lg font-semibold text-[#12395B]">Upcoming sessions</h2>
+          {onboardingComplete && scheduleQuery.data?.upcoming?.length
+            ? scheduleQuery.data.upcoming.map(session => <div key={session.id} className="rounded-xl border border-slate-200 p-4">
+                <p className="font-semibold">{formatShortDate(session.sessionDate)} · {formatTime(session.startTime)}</p>
+                <p className="text-sm text-slate-600">{session.cohort?.name ?? selectedMembership!.program} · {session.trainer?.name ?? "Club100 trainer"}</p>
+                <p className="mt-1 text-xs text-slate-500">Preview only — session joining remains restricted.</p>
+              </div>)
+            : <p className="text-sm text-slate-600">{onboardingComplete ? "No upcoming sessions published yet." : "Sessions appear after cohort assignment."}</p>}
+          <Link to="/schedule" className="text-sm font-semibold text-[#2F80ED]">View Schedule →</Link>
+        </section>
+      </div>
+    </PageContainer>;
   }
 
   // ---------------------------------------------------------
@@ -497,6 +531,21 @@ export default function ProgramPage() {
               : "Track your Club100 training journey, sessions and attendance."}
           </p>
         </div>
+
+        {selectedMembership && (
+          <section className="rounded-2xl bg-white p-5 shadow-sm" aria-label="Membership details">
+            <h2 className="text-lg font-semibold text-[#12395B]">Membership Details</h2>
+            <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+              <p><span className="text-slate-500">Plan:</span> <strong>{selectedMembership.plan ?? selectedMembership.planCode ?? "Club100 membership"}</strong></p>
+              <p><span className="text-slate-500">Status:</span> <strong>{selectedMembership.status}</strong></p>
+              <p><span className="text-slate-500">Starts:</span> {formatDate(selectedMembership.startDate)}</p>
+              <p><span className="text-slate-500">Ends:</span> {formatDate(selectedMembership.endDate)}</p>
+            </div>
+            {selectedMembership.planCode !== "self" && !selectedMembership.cohortId && (
+              <p className="mt-3 text-sm text-amber-700">Live sessions are not yet assigned to this membership. A cohort and schedule must be assigned before sessions appear.</p>
+            )}
+          </section>
+        )}
 
         {/* Program summary */}
 

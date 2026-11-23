@@ -6,7 +6,8 @@ import { apiGet } from "../services/api";
 export type ActiveMembership = {
   enrollmentId: string; program: string; plan: string | null;
   planCode: string | null; pricingModel: string; cohortId: string | null;
-  status: string; isTrial: boolean; trialStatus: string | null;
+  status: string; trainingOnboardingStatus?: "Pending" | "In Progress" | "Completed" | null;
+  isTrial: boolean; trialStatus: string | null;
   startDate: string; endDate: string;
 };
 type MembershipState = {

@@ -7,6 +7,7 @@ import {
 
 import AppShell from "../../components/layout/AppShell";
 import MemberMembershipLayout from "../../components/layout/MemberMembershipLayout";
+import { useMembershipSelection } from "../../context/MembershipContext";
 import TrainerAppShell from "../../components/layout/TrainerAppShell";
 
 import ProtectedRoute from "../../components/auth/ProtectedRoute";
@@ -23,6 +24,7 @@ import ResetPasswordPage from "../../pages/ResetPasswordPage";
 import OnboardingPage from "../../pages/OnboardingPage";
 
 import DashboardPage from "../../pages/DashboardPage";
+import TrainingOnboardingGate from "../../components/training/TrainingOnboardingGate";
 import SchedulePage from "../../pages/SchedulePage";
 import ProgressPage from "../../pages/ProgressPage";
 import ProgramPage from "../../pages/ProgramPage";
@@ -51,6 +53,21 @@ import FreeTrialPage from "../../pages/FreeTrialPage";
 import MembershipPlansPage from "../../pages/MembershipPlansPage";
 import MemberCheckoutPage from "../../pages/MemberCheckoutPage";
 import PurchaseHistoryPage from "../../pages/PurchaseHistoryPage";
+
+// The legacy MembershipRequiredRoute waits for an Active-only current-program
+// query. Trainer-led paid memberships remain Scheduled until their first session,
+// so their read-only My Program view must bypass that particular guard.
+// Other enrollment types retain the existing membership guard.
+function ProgramMembershipRoute() {
+  const { memberships, selectedEnrollmentId, loading, error } = useMembershipSelection();
+  const membership = memberships.find(m => m.enrollmentId === selectedEnrollmentId);
+  const scheduledTrainerLed = !loading && !error && !!membership &&
+    membership.status === "Scheduled" &&
+    ["group", "group-plus", "focus", "coach"].includes(membership.planCode ?? "");
+
+  if (scheduledTrainerLed) return <ProgramPage />;
+  return <MembershipRequiredRoute><ProgramPage /></MembershipRequiredRoute>;
+}
 
 export default function AppRouter() {
   return (
@@ -135,7 +152,7 @@ export default function AppRouter() {
 
               <Route
                 path="/schedule"
-                element={<MembershipRequiredRoute><SchedulePage /></MembershipRequiredRoute>}
+                element={<TrainingOnboardingGate scheduleView><MembershipRequiredRoute><SchedulePage /></MembershipRequiredRoute></TrainingOnboardingGate>}
               />
               <Route path="/self-schedule/:enrollmentId" element={<MembershipRequiredRoute><SelfWorkoutScheduleSettingsPage /></MembershipRequiredRoute>} />
               <Route path="/self-workout/:id" element={<MembershipRequiredRoute><SelfWorkoutDetailPage /></MembershipRequiredRoute>} />
@@ -168,7 +185,7 @@ export default function AppRouter() {
 
               <Route
                 path="/program"
-                element={<MembershipRequiredRoute><ProgramPage /></MembershipRequiredRoute>}
+                element={<ProgramMembershipRoute />}
               />
 
               <Route path="/membership-plans" element={<MembershipPlansPage />} />

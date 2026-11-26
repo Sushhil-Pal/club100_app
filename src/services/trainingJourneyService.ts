@@ -18,9 +18,9 @@ export type TrainingJourney = {
   positionSource?: string;
 };
 
-export function getMyTrainingJourney() {
+export function getMyTrainingJourney(enrollmentId: string) {
   return apiGet<{ journey: TrainingJourney | null }>(
-    "/api/method/club100_core.curriculum.journey.my_training_journey"
+    `/api/method/club100_core.curriculum.journey.my_training_journey?enrollment_id=${encodeURIComponent(enrollmentId)}`
   );
 }
 

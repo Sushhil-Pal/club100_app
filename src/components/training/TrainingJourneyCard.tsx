@@ -12,29 +12,36 @@ const LEVELS: { code: TrainingLevelCode; name: string }[] = [
   { code: "L3", name: "Performance" },
 ];
 
-export default function TrainingJourneyCard({
-  enrollmentId,
-  programId,
-}: {
+type TrainingJourneyCardProps = {
   enrollmentId: string;
   programId: string;
-}) {
+};
+
+export default function TrainingJourneyCard(props: TrainingJourneyCardProps) {
+  // Remount enrollment-local editing and mutation state when switching programs.
+  return <EnrollmentTrainingJourneyCard key={props.enrollmentId} {...props} />;
+}
+
+function EnrollmentTrainingJourneyCard({
+  enrollmentId,
+  programId,
+}: TrainingJourneyCardProps) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [selection, setSelection] = useState<TrainingLevelCode | null>(null);
   const [error, setError] = useState<string | null>(null);
 
   const journeyQuery = useQuery({
-    queryKey: ["member-training-journey"],
-    queryFn: getMyTrainingJourney,
+    queryKey: ["member-training-journey", enrollmentId],
+    queryFn: () => getMyTrainingJourney(enrollmentId),
   });
 
   const mutation = useMutation({
-    mutationFn: (levelCode: TrainingLevelCode) => {
-      const journey = journeyQuery.data?.journey;
-      if (!journey) throw new Error("Training journey is unavailable. Refresh the page.");
-      return changeMyTrainingLevel(levelCode, journey.modified, enrollmentId);
-    },
+    mutationFn: (request: {
+      levelCode: TrainingLevelCode;
+      expectedModified: string;
+      enrollmentId: string;
+    }) => changeMyTrainingLevel(request.levelCode, request.expectedModified, request.enrollmentId),
     onSuccess: async () => {
       setEditing(false);
       setSelection(null);
@@ -104,7 +111,7 @@ export default function TrainingJourneyCard({
           </div>
           {error && <p className="mt-3 text-sm text-red-700" role="alert">{error}</p>}
           <div className="mt-4 flex gap-3">
-            <button type="button" disabled={mutation.isPending || chosen === journey.levelCode} className="rounded-xl bg-[#2F80ED] px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" onClick={() => { if (window.confirm(`Change training level to ${LEVELS.find(level => level.code === chosen)?.name}? Your curriculum position will stay the same.`)) mutation.mutate(chosen); }}>
+            <button type="button" disabled={mutation.isPending || chosen === journey.levelCode} className="rounded-xl bg-[#2F80ED] px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" onClick={() => { if (window.confirm(`Change training level to ${LEVELS.find(level => level.code === chosen)?.name}? Your curriculum position will stay the same.`)) mutation.mutate({ levelCode: chosen, expectedModified: journey.modified, enrollmentId }); }}>
               {mutation.isPending ? "Saving…" : "Confirm Change"}
             </button>
             <button type="button" disabled={mutation.isPending} className="rounded-xl border border-slate-200 px-4 py-2 text-sm font-semibold text-slate-700" onClick={() => { setEditing(false); setSelection(null); setError(null); }}>Cancel</button>

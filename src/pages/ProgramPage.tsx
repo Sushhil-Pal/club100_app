@@ -541,6 +541,7 @@ export default function ProgramPage() {
               <p><span className="text-slate-500">Starts:</span> {formatDate(selectedMembership.startDate)}</p>
               <p><span className="text-slate-500">Ends:</span> {formatDate(selectedMembership.endDate)}</p>
             </div>
+            <Link to="/program-dashboard" className="mt-4 inline-block text-sm font-semibold text-[#2F80ED]">View training overview →</Link>
             {selectedMembership.planCode !== "self" && !selectedMembership.cohortId && (
               <p className="mt-3 text-sm text-amber-700">Live sessions are not yet assigned to this membership. A cohort and schedule must be assigned before sessions appear.</p>
             )}

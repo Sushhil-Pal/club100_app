@@ -24,6 +24,7 @@ import ResetPasswordPage from "../../pages/ResetPasswordPage";
 import OnboardingPage from "../../pages/OnboardingPage";
 
 import DashboardPage from "../../pages/DashboardPage";
+import UnifiedDashboardPage from "../../pages/UnifiedDashboardPage";
 import TrainingOnboardingGate from "../../components/training/TrainingOnboardingGate";
 import SchedulePage from "../../pages/SchedulePage";
 import ProgressPage from "../../pages/ProgressPage";
@@ -147,8 +148,10 @@ export default function AppRouter() {
 
               <Route
                 path="/dashboard"
-                element={<DashboardPage />}
+                element={<UnifiedDashboardPage />}
               />
+
+              <Route path="/program-dashboard" element={<DashboardPage />} />
 
               <Route
                 path="/schedule"

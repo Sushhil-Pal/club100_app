@@ -4,6 +4,7 @@ import { getCurrentProgram } from "../../services/programService";
 
 export const enrolledNavItems = [
   { label: "Dashboard", to: "/dashboard" },
+  { label: "My Programs", to: "/dashboard#my-programs" },
   { label: "Schedule", to: "/schedule" },
   { label: "Assessments", to: "/assessment" },
   { label: "Progress", to: "/progress" },
@@ -14,7 +15,7 @@ export const enrolledNavItems = [
 // Show informational destinations without granting session entitlements.
 export const scheduledTrainerNavItems = [
   { label: "Dashboard", to: "/dashboard" },
-  { label: "My Program", to: "/program" },
+  { label: "My Programs", to: "/dashboard#my-programs" },
   { label: "Schedule", to: "/schedule" },
   { label: "Assessments", to: "/assessment" },
   { label: "Profile", to: "/profile" },

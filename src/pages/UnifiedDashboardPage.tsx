@@ -1,5 +1,6 @@
 import { useQuery, useQueries } from "@tanstack/react-query";
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { effectiveWorkoutAccess, type WorkoutWindow } from "../services/workoutAccess";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import WalletSummaryCard from "../components/wallet/WalletSummaryCard";
 import { useMembershipSelection, type ActiveMembership } from "../context/MembershipContext";
@@ -34,7 +35,7 @@ function timeKey(value: string | null) {
 function planLabel(m: ActiveMembership) { return m.isTrial ? "Self · Free trial" : m.plan || (m.pricingModel === "Society Batch" ? "Onsite · Society" : "Membership"); }
 function trainerPending(m: ActiveMembership) { return m.status === "Scheduled" && m.trainingOnboardingStatus !== "Completed"; }
 
-type NextItem = { id: string; enrollmentId: string; program: string; title: string; date: string; time: string | null; state: string; path: string; preview: boolean };
+type NextItem = { id: string; enrollmentId: string; program: string; title: string; date: string; time: string | null; state: string; path: string; preview: boolean; window?: WorkoutWindow };
 async function loadTraining(m: ActiveMembership, today: string, end: string): Promise<{next: NextItem[]; needsSchedule: boolean}> {
   if (m.planCode === "self") {
     if (m.status !== "Active") return {next:[],needsSchedule:false};
@@ -42,8 +43,8 @@ async function loadTraining(m: ActiveMembership, today: string, end: string): Pr
     if (!settings.configured) return {next:[],needsSchedule:true};
     const [result, activity] = await Promise.all([getVirtualWorkouts(m.enrollmentId,today,end),getSelfWorkoutActivity(m.enrollmentId)]);
     const completed = new Set(activity.activities.filter(a=>a.status==="Completed").map(a=>a.workoutId));
-    return {needsSchedule:false,next:result.workouts.filter(w=>w.accessState!=="Expired"&&!completed.has(w.id)).map(w=>({
-      id:w.id,enrollmentId:m.enrollmentId,program:m.program,title:w.title,date:w.scheduledDate,time:w.startTime,state:w.accessState==="Available"?"Available now":"Scheduled",path:`/self-workout/${encodeURIComponent(w.id)}`,preview:false,
+    return {needsSchedule:false,next:result.workouts.filter(w=>effectiveWorkoutAccess(w)!=="Expired"&&!completed.has(w.id)).map(w=>({
+      id:w.id,enrollmentId:m.enrollmentId,program:m.program,title:w.title,date:w.scheduledDate,time:w.startTime,state:effectiveWorkoutAccess(w)==="Available"?"Available now":"Scheduled",window:w,path:`/self-workout/${encodeURIComponent(w.id)}`,preview:false,
     }))};
   }
   if (!m.cohortId || trainerPending(m)) return {next:[],needsSchedule:false};
@@ -51,12 +52,14 @@ async function loadTraining(m: ActiveMembership, today: string, end: string): Pr
   const now = new Date();
   const nowTime = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}:${String(now.getSeconds()).padStart(2,"0")}`;
   return {needsSchedule:false,next:result.upcoming.filter(s=>s.sessionDate>=today && s.sessionDate<=end && !["Completed","Cancelled"].includes(s.status) && (s.sessionDate!==today || !s.endTime || timeKey(s.endTime)>nowTime || s.status==="Live")).map(s=>({
-    id:s.id,enrollmentId:m.enrollmentId,program:m.program,title:s.workoutFormat || s.program.name,date:s.sessionDate,time:s.startTime,state:m.status==="Scheduled"?"Training preview":s.status,path:m.status==="Scheduled"?"/schedule":`/session/${encodeURIComponent(s.id)}`,preview:m.status==="Scheduled",
+    id:s.id,enrollmentId:m.enrollmentId,program:m.program,title:s.workoutFormat || s.program.name,date:s.sessionDate,time:s.startTime,state:m.status==="Scheduled"?"Training preview":s.status,path:m.status==="Scheduled"?`/schedule?program=${encodeURIComponent(m.program)}`:`/session/${encodeURIComponent(s.id)}`,preview:m.status==="Scheduled",
   }))};
 }
 
 export default function UnifiedDashboardPage() {
   const navigate=useNavigate();
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return ()=>window.clearInterval(timer);},[]);
   const {hash}=useLocation();
   const {memberships,loading,error,refresh,select}=useMembershipSelection();
   const member=useQuery({queryKey:["current-member"],queryFn:getCurrentMember});
@@ -72,7 +75,7 @@ export default function UnifiedDashboardPage() {
   const training=useQueries({queries:memberships.map(m=>({queryKey:["dashboard-training",memberId,m.enrollmentId,m.status,m.trainingOnboardingStatus,m.cohortId,today],queryFn:()=>loadTraining(m,today,end),enabled:ready,refetchInterval:30_000,staleTime:0}))});
   const assessments=useQueries({queries:active.map(m=>({queryKey:["dashboard-assessment",memberId,m.enrollmentId],queryFn:()=>getAssessmentContext(m.enrollmentId),enabled:ready}))});
   function openProgram(id:string,path:string) {select(id);navigate(path);}
-  const nextItems=training.flatMap(q=>q.data?.next??[]).sort((a,b)=>`${a.date} ${timeKey(a.time)}`.localeCompare(`${b.date} ${timeKey(b.time)}`)||Number(a.preview)-Number(b.preview));
+  const nextItems=training.flatMap(q=>q.data?.next??[]).filter(item=>!item.window||effectiveWorkoutAccess(item.window,now)!=="Expired").map(item=>item.window?{...item,state:effectiveWorkoutAccess(item.window,now)==="Available"?"Available now":"Scheduled"}:item).sort((a,b)=>`${a.date} ${timeKey(a.time)}`.localeCompare(`${b.date} ${timeKey(b.time)}`)||Number(a.preview)-Number(b.preview));
   const next=nextItems[0];
   const trainingPending=training.some(q=>q.isPending);
   const trainingError=training.some(q=>q.isError);

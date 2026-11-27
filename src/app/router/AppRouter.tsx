@@ -25,7 +25,6 @@ import OnboardingPage from "../../pages/OnboardingPage";
 
 import DashboardPage from "../../pages/DashboardPage";
 import UnifiedDashboardPage from "../../pages/UnifiedDashboardPage";
-import TrainingOnboardingGate from "../../components/training/TrainingOnboardingGate";
 import SchedulePage from "../../pages/SchedulePage";
 import ProgressPage from "../../pages/ProgressPage";
 import ProgramPage from "../../pages/ProgramPage";
@@ -155,7 +154,7 @@ export default function AppRouter() {
 
               <Route
                 path="/schedule"
-                element={<TrainingOnboardingGate scheduleView><MembershipRequiredRoute><SchedulePage /></MembershipRequiredRoute></TrainingOnboardingGate>}
+                element={<SchedulePage />}
               />
               <Route path="/self-schedule/:enrollmentId" element={<MembershipRequiredRoute><SelfWorkoutScheduleSettingsPage /></MembershipRequiredRoute>} />
               <Route path="/self-workout/:id" element={<MembershipRequiredRoute><SelfWorkoutDetailPage /></MembershipRequiredRoute>} />

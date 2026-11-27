@@ -5,7 +5,7 @@ import { useMembershipNavigation } from "./useMembershipNavigation";
 
 export default function DesktopSidebar() {
   const location = useLocation();
-  const isDashboard = location.pathname === "/dashboard";
+  const isDashboard = ["/dashboard", "/schedule"].includes(location.pathname);
   const { items } = useMembershipNavigation();
   return (
     <aside className="hidden min-h-screen w-64 shrink-0 border-r border-slate-200 bg-white p-6 md:block">

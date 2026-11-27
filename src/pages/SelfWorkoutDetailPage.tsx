@@ -1,4 +1,5 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
+import { effectiveWorkoutAccess } from "../services/workoutAccess";
 import WorkoutVideoPlayer from "../components/video/WorkoutVideoPlayer";
 import { useMembershipSelection } from "../context/MembershipContext";
 import { useParams, Link } from "react-router-dom";
@@ -56,9 +57,11 @@ export default function SelfWorkoutDetailPage() {
   const workout = query.data;
   const completed = currentActivity?.status === "Completed";
   const started = currentActivity?.status === "Started";
-  const access = workout?.accessState;
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return ()=>window.clearInterval(timer);},[]);
+  const access = workout ? effectiveWorkoutAccess(workout,now) : undefined;
   const rx = workout?.curriculumWorkout?.prescription;
-  const statusText = completed ? "Completed" : started ? "Started" : access === "Available" ? "Available Now" : access === "Expired" ? "Access Ended" : "Scheduled";
+  const statusText = completed ? "Completed" : access === "Expired" ? "Access Ended" : started ? "Started" : access === "Available" ? "Available Now" : "Scheduled";
 
   return (
     <div className="min-h-screen bg-slate-950 text-white">

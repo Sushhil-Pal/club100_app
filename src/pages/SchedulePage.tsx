@@ -1,665 +1,96 @@
-import { useMembershipSelection } from "../context/MembershipContext";
-import {
-  useState,
-} from "react";
+import { useEffect, useState } from "react";
+import { effectiveWorkoutAccess } from "../services/workoutAccess";
+import { useQueries, useQuery } from "@tanstack/react-query";
+import { useNavigate, useSearchParams } from "react-router-dom";
+import { useMembershipSelection, type ActiveMembership } from "../context/MembershipContext";
+import { getCurrentMember, getMemberSchedule, type MemberScheduleSession } from "../services/memberService";
+import { getSelfScheduleSettings, getVirtualWorkouts, getSelfWorkoutActivity, type VirtualWorkout } from "../services/selfWorkoutService";
 
-import {
-  useQuery,
-} from "@tanstack/react-query";
-
-import {
-  Link,
-} from "react-router-dom";
-
-import PageContainer from "../components/layout/PageContainer";
-
-import {
-  getMemberSchedule,
-  type MemberScheduleSession,
-} from "../services/memberService";
-
-type ScheduleTab =
-  | "upcoming"
-  | "past";
-
-function formatDate(
-  value: string
-) {
-  const date =
-    new Date(
-      `${value}T00:00:00`
-    );
-
-  return date.toLocaleDateString(
-    undefined,
-    {
-      weekday: "short",
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-    }
-  );
+type Tab = "upcoming" | "past";
+type Item = { membership: ActiveMembership; id: string; date: string; time: string | null; tab: Tab; preview: boolean; title: string; status: string; workout?: VirtualWorkout; session?: MemberScheduleSession; completed?: boolean; started?: boolean };
+type Result = { items: Item[]; configured?: boolean };
+const panel = "rounded-2xl border border-slate-200 bg-white p-4 shadow-sm";
+const link = "text-sm font-semibold text-[#2F80ED] hover:underline";
+const iso = (d: Date) => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`;
+function offset(days: number) {const d = new Date(); d.setDate(d.getDate()+days); return iso(d);}
+function dateLabel(value: string) {return new Date(`${value}T00:00:00`).toLocaleDateString(undefined,{weekday:"long",day:"numeric",month:"short",year:"numeric"});}
+function timeLabel(value: string|null) {if(!value)return "Time to be confirmed";const [h,m]=value.split(":").map(Number);return Number.isFinite(h)&&Number.isFinite(m)?new Date(2000,0,1,h,m).toLocaleTimeString(undefined,{hour:"numeric",minute:"2-digit"}):value;}
+function timeKey(value:string|null) {return value?value.split(":").map(v=>v.padStart(2,"0")).join(":"):"99:99:99";}
+const planLabel=(m:ActiveMembership)=>m.isTrial?"Self · Free trial":m.plan??(m.pricingModel==="Society Batch"?"Society":"Membership");
+const pending=(m:ActiveMembership)=>m.status==="Scheduled"&&(m.trainingOnboardingStatus!=="Completed"||!m.cohortId);
+export async function loadSchedule(m:ActiveMembership,from:string,to:string):Promise<Result> {
+  if(m.planCode==="self") {
+    if(m.status!=="Active") return {items:[]};
+    const settings=await getSelfScheduleSettings(m.enrollmentId);
+    if(!settings.configured)return {items:[],configured:false};
+    const [workouts,activity]=await Promise.all([getVirtualWorkouts(m.enrollmentId,from,to),getSelfWorkoutActivity(m.enrollmentId)]);
+    const byId=new Map(activity.activities.map(a=>[a.workoutId,a.status]));
+    return {configured:true,items:workouts.workouts.map(w=>{const state=byId.get(w.id);const completed=state==="Completed";return classifyWorkout({membership:m,id:w.id,date:w.scheduledDate,time:w.startTime,tab:"upcoming",preview:false,title:w.title,status:"Scheduled",workout:w,completed,started:state==="Started"});})};
+  }
+  if(!m.cohortId||pending(m)||!["Active","Scheduled"].includes(m.status))return {items:[]};
+  const result=await getMemberSchedule(m.enrollmentId);
+  const preview=m.status!=="Active";
+  const items:Item[]=[];
+  for(const tab of ["upcoming","past"] as const){
+    if(preview&&tab==="past")continue;
+    for(const s of result[tab])items.push({membership:m,id:s.id,date:s.sessionDate,time:s.startTime,tab,preview,title:s.workout?.title||s.workoutFormat||s.program.name,status:preview?"Training preview":s.status,session:s});
+  }
+  return {items};
 }
-
-function formatTime(
-  value: string | null
-) {
-  if (!value) {
-    return "—";
-  }
-
-  const parts =
-    value.split(":");
-
-  if (parts.length < 2) {
-    return value;
-  }
-
-  const hours =
-    Number(parts[0]);
-
-  const minutes =
-    Number(parts[1]);
-
-  if (
-    Number.isNaN(hours) ||
-    Number.isNaN(minutes)
-  ) {
-    return value;
-  }
-
-  const date =
-    new Date();
-
-  date.setHours(
-    hours,
-    minutes,
-    0,
-    0
-  );
-
-  return date.toLocaleTimeString(
-    undefined,
-    {
-      hour: "numeric",
-      minute: "2-digit",
-    }
-  );
+// Re-evaluate cached workout metadata at render time as access windows elapse.
+function classifyWorkout(item: Item, now=Date.now()): Item {
+  if (!item.workout) return item;
+  const accessState=effectiveWorkoutAccess(item.workout,now);
+  const past=item.completed||accessState==="Expired";
+  return {...item,workout:{...item.workout,accessState},tab:past?"past":"upcoming",status:item.completed?"Completed":accessState==="Expired"?(item.started?"Access ended":"Missed"):accessState==="Available"?(item.started?"Started":"Available now"):"Scheduled"};
 }
-
-function formatAccessTime(
-  value: string | null | undefined
-) {
-  if (!value) {
-    return null;
+// Prefer an active entitlement over a preview if the same cohort session is returned twice.
+export function combineSchedule(items:Item[],tab:Tab,program:string):Item[] {
+  const unique=new Map<string,Item>();
+  for(const item of items){
+    if(item.tab!==tab||(program&&item.membership.program!==program))continue;
+    const key=item.workout?`self:${item.membership.enrollmentId}:${item.id}`:`session:${item.id}`;
+    const old=unique.get(key);if(!old||(old.preview&&!item.preview))unique.set(key,item);
   }
-
-  const date =
-    new Date(value);
-
-  if (
-    Number.isNaN(
-      date.getTime()
-    )
-  ) {
-    return null;
-  }
-
-  return date.toLocaleTimeString(
-    undefined,
-    {
-      hour: "numeric",
-      minute: "2-digit",
-    }
-  );
+  return [...unique.values()].sort((a,b)=>{const date=a.date.localeCompare(b.date);if(date)return tab==="past"?-date:date;const time=timeKey(a.time).localeCompare(timeKey(b.time));return (tab==="past"?-time:time)||a.id.localeCompare(b.id);});
 }
-
-function StatusBadge({
-  status,
-}: {
-  status: string;
-}) {
-  let className =
-    "bg-slate-100 text-slate-600";
-
-  if (
-    status === "Live" ||
-    status === "Available Now"
-  ) {
-    className =
-      "bg-green-50 text-green-700";
-  } else if (
-    status === "Completed"
-  ) {
-    className =
-      "bg-blue-50 text-blue-700";
-  } else if (
-    status === "Cancelled"
-  ) {
-    className =
-      "bg-red-50 text-red-700";
-  }
-
-  return (
-    <span
-      className={[
-        "inline-flex rounded-full px-3 py-1 text-xs font-semibold",
-        className,
-      ].join(" ")}
-    >
-      {status}
-    </span>
-  );
-}
-
-function SessionCard({
-  session,
-  isUpcoming,
-  isNext,
-}: {
-  session:
-    MemberScheduleSession;
-
-  isUpcoming: boolean;
-
-  isNext: boolean;
-}) {
-  const isSelfGuided =
-    session.sessionType ===
-    "Self Guided";
-
-  const accessState =
-    session.contentAccess
-      ?.state ?? null;
-
-  const displayStatus =
-    isSelfGuided
-      ? session.status ===
-        "Cancelled"
-        ? "Cancelled"
-        : accessState ===
-          "Available"
-        ? "Available Now"
-        : accessState ===
-          "Expired"
-        ? "Access Ended"
-        : "Scheduled"
-      : session.status;
-
-  const canJoin =
-    !isSelfGuided &&
-    isUpcoming &&
-    !!session.meetingUrl &&
-    (
-      session.status ===
-        "Scheduled" ||
-      session.status ===
-        "Live"
-    );
-
-  const availableFrom =
-    formatAccessTime(
-      session.contentAccess
-        ?.availableFrom
-    );
-
-  const availableUntil =
-    formatAccessTime(
-      session.contentAccess
-        ?.availableUntil
-    );
-
-  const title =
-    isSelfGuided
-      ? session.workout
-          ?.title ||
-        `${session.program.name} Workout`
-      : session.program.name;
-
-  return (
-    <section className="rounded-2xl bg-white p-5 shadow-sm">
-      <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <p className="text-sm font-semibold text-[#2F80ED]">
-              {formatDate(
-                session.sessionDate
-              )}
-            </p>
-
-            <StatusBadge
-              status={
-                displayStatus
-              }
-            />
-
-            {isNext && (
-              <span className="rounded-full bg-[#EAF4FC] px-3 py-1 text-xs font-semibold text-[#12395B]">
-                {isSelfGuided
-                  ? "Next Workout"
-                  : "Next Session"}
-              </span>
-            )}
-          </div>
-
-          <h2 className="mt-3 text-xl font-bold text-[#12395B]">
-            {title}
-          </h2>
-
-          <p className="mt-1 text-sm text-slate-500">
-            {isSelfGuided
-              ? `${session.program.name} · Self-Guided`
-              : session.cohort
-                  ?.name ??
-                session.program
-                  .name}
-          </p>
-
-          <div className="mt-4 grid gap-2 text-sm text-slate-600 sm:grid-cols-2">
-            <p>
-              <span className="text-slate-400">
-                Time:{" "}
-              </span>
-
-              {formatTime(
-                session.startTime
-              )}
-              {" – "}
-              {formatTime(
-                session.endTime
-              )}
-            </p>
-
-            {isSelfGuided ? (
-              <p>
-                <span className="text-slate-400">
-                  Training:{" "}
-                </span>
-                Self-Guided
-              </p>
-            ) : (
-              <p>
-                <span className="text-slate-400">
-                  Trainer:{" "}
-                </span>
-
-                {session.trainer
-                  ?.name ||
-                  "Club100 Trainer"}
-              </p>
-            )}
-
-            <p>
-              <span className="text-slate-400">
-                Mode:{" "}
-              </span>
-
-              {
-                session.deliveryMode
-              }
-            </p>
-
-            {isSelfGuided &&
-              session.workout
-                ?.format && (
-              <p>
-                <span className="text-slate-400">
-                  Workout:{" "}
-                </span>
-                {
-                  session.workout
-                    .format
-                }
-              </p>
-            )}
-
-            {!isSelfGuided && session.workoutFormat && (
-              <p><span className="text-slate-400">Workout Format: </span>{session.workoutFormat}</p>
-            )}
-
-            {!isSelfGuided &&
-              session.cohort
-                ?.fitnessLevel && (
-              <p>
-                <span className="text-slate-400">
-                  Level:{" "}
-                </span>
-
-                {
-                  session.cohort
-                    .fitnessLevel
-                }
-              </p>
-            )}
-          </div>
-
-          {isSelfGuided &&
-            accessState ===
-              "Available" &&
-            availableUntil && (
-            <div className="mt-4 rounded-xl bg-green-50 p-3 text-sm text-green-700">
-              Workout video available until {availableUntil}.
-            </div>
-          )}
-
-          {isSelfGuided &&
-            accessState ===
-              "Locked" &&
-            availableFrom && (
-            <div className="mt-4 rounded-xl bg-blue-50 p-3 text-sm text-[#12395B]">
-              Workout video available at {availableFrom}.
-            </div>
-          )}
-
-          {!isUpcoming &&
-            session.attendance && (
-            <div className="mt-4 rounded-xl bg-slate-50 p-3">
-              <p className="text-sm font-semibold text-slate-700">
-                Attendance:{" "}
-                {
-                  session.attendance
-                    .status
-                }
-              </p>
-
-              {session.attendance
-                .minutesAttended !=
-                null && (
-                <p className="mt-1 text-xs text-slate-500">
-                  {
-                    session.attendance
-                      .minutesAttended
-                  }{" "}
-                  minutes attended
-                </p>
-              )}
-
-              {session.attendance
-                .notes && (
-                <p className="mt-1 text-xs text-slate-500">
-                  {
-                    session.attendance
-                      .notes
-                  }
-                </p>
-              )}
-            </div>
-          )}
-        </div>
-
-        <div className="shrink-0 sm:min-w-40">
-          {isSelfGuided ? (
-            <Link
-              to={`/session/${session.id}`}
-              className={[
-                "block w-full rounded-xl px-4 py-3 text-center text-sm font-semibold",
-                accessState ===
-                "Available"
-                  ? "bg-[#2F80ED] text-white transition hover:bg-[#1F6FD1]"
-                  : accessState ===
-                    "Expired"
-                  ? "border border-slate-300 text-slate-600"
-                  : "border border-[#2F80ED] text-[#2F80ED]",
-              ].join(" ")}
-            >
-              {accessState ===
-              "Available"
-                ? "Start Workout"
-                : accessState ===
-                  "Expired"
-                ? "View Details"
-                : "View Details"}
-            </Link>
-          ) : canJoin ? (
-            <a
-              href={
-                session.meetingUrl!
-              }
-              target="_blank"
-              rel="noreferrer"
-              className="block w-full rounded-xl bg-[#2F80ED] px-4 py-3 text-center text-sm font-semibold text-white transition hover:bg-[#1F6FD1]"
-            >
-              {session.status ===
-              "Live"
-                ? "Join Live Session"
-                : "Open Meeting"}
-            </a>
-          ) : isUpcoming ? (
-            <Link
-              to={`/session/${session.id}`}
-              className="block w-full rounded-xl border border-[#2F80ED] px-4 py-3 text-center text-sm font-semibold text-[#2F80ED]"
-            >
-              View Session
-            </Link>
-          ) : (
-            <Link
-              to={`/session/${session.id}`}
-              className="block w-full rounded-xl border border-slate-300 px-4 py-3 text-center text-sm font-semibold text-slate-600"
-            >
-              View Details
-            </Link>
-          )}
-        </div>
-      </div>
-    </section>
-  );
-}
-
-function LegacySchedulePage() {
- const {selectedEnrollmentId}=useMembershipSelection();
-  const [
-    activeTab,
-    setActiveTab,
-  ] = useState<ScheduleTab>(
-    "upcoming"
-  );
-
-  const scheduleQuery =
-    useQuery({
-      queryKey: [
-        "member-schedule", selectedEnrollmentId,
-      ],
-
-      queryFn:()=>getMemberSchedule(selectedEnrollmentId),
-
-      refetchInterval:
-        30000,
-    });
-
-  if (
-    scheduleQuery.isLoading
-  ) {
-    return (
-      <PageContainer>
-        <div className="rounded-2xl bg-white p-6 shadow-sm">
-          <p className="text-slate-500">
-            Loading your schedule...
-          </p>
-        </div>
-      </PageContainer>
-    );
-  }
-
-  if (
-    scheduleQuery.isError ||
-    !scheduleQuery.data
-  ) {
-    return (
-      <PageContainer>
-        <div className="rounded-2xl border border-red-200 bg-red-50 p-6">
-          <p className="font-medium text-red-700">
-            We couldn&apos;t load your schedule.
-          </p>
-
-          {scheduleQuery.error instanceof
-            Error && (
-            <p className="mt-2 text-sm text-red-700">
-              {
-                scheduleQuery.error
-                  .message
-              }
-            </p>
-          )}
-        </div>
-      </PageContainer>
-    );
-  }
-
-  const upcoming =
-    scheduleQuery.data
-      .upcoming;
-
-  const past =
-    scheduleQuery.data
-      .past;
-
-  const sessions =
-    activeTab ===
-    "upcoming"
-      ? upcoming
-      : past;
-
-  const nextUpcomingIndex =
-    activeTab === "upcoming"
-      ? sessions.findIndex(
-          (session) =>
-            !(
-              session.sessionType ===
-                "Self Guided" &&
-              session.contentAccess
-                ?.state ===
-                "Available"
-            )
-        )
-      : -1;
-
-  return (
-    <PageContainer>
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-3xl font-bold text-[#12395B] md:text-4xl">
-            Schedule
-          </h1>
-
-          <p className="mt-2 text-slate-600">
-            View your Club100 sessions and guided workouts.
-          </p>
-        </div>
-
-        <div className="flex rounded-xl bg-slate-100 p-1">
-          <button
-            type="button"
-            onClick={() =>
-              setActiveTab(
-                "upcoming"
-              )
-            }
-            className={[
-              "flex-1 rounded-lg px-4 py-2 text-sm transition",
-              activeTab ===
-              "upcoming"
-                ? "bg-white font-semibold text-[#2F80ED] shadow-sm"
-                : "font-medium text-slate-500",
-            ].join(" ")}
-          >
-            Upcoming
-
-            {upcoming.length >
-              0 && (
-              <span className="ml-2">
-                ({upcoming.length})
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() =>
-              setActiveTab(
-                "past"
-              )
-            }
-            className={[
-              "flex-1 rounded-lg px-4 py-2 text-sm transition",
-              activeTab ===
-              "past"
-                ? "bg-white font-semibold text-[#2F80ED] shadow-sm"
-                : "font-medium text-slate-500",
-            ].join(" ")}
-          >
-            Past
-
-            {past.length > 0 && (
-              <span className="ml-2">
-                ({past.length})
-              </span>
-            )}
-          </button>
-        </div>
-
-        {sessions.length ===
-        0 ? (
-          <section className="rounded-2xl bg-white p-8 text-center shadow-sm">
-            <p className="font-medium text-slate-700">
-              {activeTab ===
-              "upcoming"
-                ? "No upcoming sessions"
-                : "No past sessions"}
-            </p>
-
-            <p className="mt-2 text-sm text-slate-500">
-              {activeTab ===
-              "upcoming"
-                ? "Your upcoming Club100 sessions and guided workouts will appear here."
-                : "Your completed session history will appear here."}
-            </p>
-          </section>
-        ) : (
-          <div className="space-y-4">
-            {sessions.map(
-              (
-                session,
-                index
-              ) => (
-                <SessionCard
-                  key={
-                    session.id
-                  }
-                  session={
-                    session
-                  }
-                  isUpcoming={
-                    activeTab ===
-                    "upcoming"
-                  }
-                  isNext={
-                    activeTab ===
-                      "upcoming" &&
-                    index ===
-                      nextUpcomingIndex
-                  }
-                />
-              )
-            )}
-          </div>
-        )}
-      </div>
-    </PageContainer>
-  );
-}
-
-
-import {getAssessmentContext} from "../services/memberService";
-import SelfWorkoutSchedulePage from "./SelfWorkoutSchedulePage";
-
 export default function SchedulePage(){
- const {selectedEnrollmentId}=useMembershipSelection();
- const context=useQuery({queryKey:["member-assessment-context",selectedEnrollmentId],queryFn:()=>getAssessmentContext(selectedEnrollmentId)});
- if(context.isPending) return <div className="p-6">Loading schedule...</div>;
- if(context.isError) return <div className="p-6 text-red-700">Unable to load member plan: {context.error.message}</div>;
- if(context.data.plan?.code==="self") {
-   if(!context.data.enrollment?.id) return <div className="p-6 text-red-700">Active Self enrollment not found.</div>;
-   return <SelfWorkoutSchedulePage enrollmentId={context.data.enrollment.id}/>;
- }
- return <LegacySchedulePage/>;
+  const {memberships,loading,error,refresh,select}=useMembershipSelection();
+  const member=useQuery({queryKey:["current-member"],queryFn:getCurrentMember});
+  const memberId=member.data?.id;
+  const navigate=useNavigate();
+  const [params,setParams]=useSearchParams();
+  const [tab,setTab]=useState<Tab>("upcoming");
+  const [now,setNow]=useState(Date.now);
+  useEffect(()=>{const timer=window.setInterval(()=>setNow(Date.now()),1000);return ()=>window.clearInterval(timer);},[]);
+  const programs=[...new Set(memberships.map(m=>m.program))].sort();
+  const requested=params.get("program")??"";
+  const program=programs.includes(requested)?requested:"";
+  const from=offset(-14),to=offset(16);
+  const ready=!!memberId&&!loading&&!error&&!member.isError;
+  const queries=useQueries({queries:memberships.map(m=>({queryKey:["combined-schedule",memberId,m.enrollmentId,m.status,m.cohortId,m.trainingOnboardingStatus,m.startDate,m.endDate,from,to],queryFn:()=>loadSchedule(m,from,to),enabled:ready,refetchInterval:30_000,staleTime:0}))});
+  const visible=memberships.map((m,i)=>({m,q:queries[i]})).filter(({m})=>!program||m.program===program);
+  const items=visible.flatMap(({q})=>q.isSuccess?q.data.items:[]).map(item=>classifyWorkout(item,now));
+  const upcoming=combineSchedule(items,"upcoming",program),past=combineSchedule(items,"past",program);
+  const sessions=tab==="upcoming"?upcoming:past;
+  const groups=new Map<string,Item[]>();for(const item of sessions){const group=groups.get(item.date)??[];group.push(item);groups.set(item.date,group);}
+  const next=upcoming.find(item=>!item.preview&&!item.completed&&!["Cancelled","Completed","Missed","Access ended"].includes(item.status));
+  const waiting=visible.some(({q})=>q.isPending);
+  const failed=visible.filter(({q})=>q.isError);
+  const selfSettings=visible.filter(({m,q})=>m.status==="Active"&&m.planCode==="self"&&q.isSuccess);
+  function open(m:ActiveMembership,path:string){if(m.status!=="Active"||!ready)return;select(m.enrollmentId);navigate(path);}
+  return <div className="mx-auto w-full max-w-[1280px] space-y-5">
+    <header><h1 className="text-3xl font-bold text-[#12395B]">My Schedule</h1><p className="mt-1 text-slate-600">All your training sessions and workouts in one place.</p></header>
+    {loading||member.isPending?<p className={panel}>Loading your programs…</p>:error||member.isError?<div className={panel} role="alert">Unable to load your memberships. <button className={link} onClick={()=>{refresh();void member.refetch();}}>Retry</button></div>:!memberships.length?<div className={panel}><p>No current programs. Your schedule will appear after joining a program.</p><button className={`${link} mt-3`} onClick={()=>navigate("/membership-plans")}>Explore programs →</button></div>:<>
+      <div className="flex flex-wrap items-center gap-3"><label htmlFor="schedule-program" className="text-sm font-semibold text-slate-700">Program</label><select id="schedule-program" value={program} onChange={e=>{const p=new URLSearchParams(params);if(e.target.value)p.set("program",e.target.value);else p.delete("program");setParams(p,{replace:true});}} className="min-w-48 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm"><option value="">All Programs</option>{programs.map(p=><option key={p}>{p}</option>)}</select></div>
+      <div className="flex rounded-xl bg-slate-100 p-1" role="group" aria-label="Schedule period">{(["upcoming","past"] as const).map(t=><button key={t} type="button" aria-pressed={tab===t} onClick={()=>setTab(t)} className={`flex-1 rounded-lg p-3 text-sm font-semibold ${tab===t?"bg-white text-[#2F80ED] shadow-sm":"text-slate-500"}`}>{t==="upcoming"?"Upcoming":"Past"} ({t==="upcoming"?upcoming.length:past.length})</button>)}</div>
+      {tab==="upcoming"&&selfSettings.length>0&&<section className={`${panel} space-y-2`}><h2 className="font-bold text-[#12395B]">My Workout Schedules</h2><div className="divide-y divide-slate-100">{selfSettings.map(({m,q})=><div key={m.enrollmentId} className="flex flex-wrap items-center justify-between gap-2 py-2"><div><p className="text-sm font-semibold">{m.program}</p>{!q.data?.configured&&<p className="text-xs text-amber-800">Not configured</p>}</div><button className={link} onClick={()=>open(m,`/self-schedule/${encodeURIComponent(m.enrollmentId)}`)}>{q.data?.configured?"Manage":"Set up"} →</button></div>)}</div></section>}
+      {tab==="upcoming"&&visible.filter(({m})=>pending(m)).map(({m})=><div key={m.enrollmentId} className={panel}><p className="font-semibold">{m.program} · Onboarding pending</p><p className="mt-1 text-sm text-slate-600">Your sessions will appear once training is arranged.</p></div>)}
+      {waiting&&<p className="text-sm text-slate-600">Loading program schedules…</p>}
+      {failed.length>0&&<div role="alert" className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">Some schedules could not be loaded: {failed.map(({m})=>m.program).join(", ")}. <button className="font-semibold underline" onClick={()=>failed.forEach(({q})=>void q.refetch())}>Retry</button></div>}
+      {!sessions.length&&!waiting&&!failed.length&&<p className={panel}>{tab==="upcoming"?"No upcoming sessions for the selected programs.":"No past sessions for the selected programs."}</p>}
+      {Array.from(groups,([date,rows])=><section key={date} className="space-y-3"><h2 className="text-sm font-semibold text-slate-600">{dateLabel(date)}</h2>{rows.map(item=>{const m=item.membership,w=item.workout,s=item.session;const available=!item.preview&&w?.accessState==="Available"&&!item.completed;return <article key={`${m.enrollmentId}:${item.id}`} className={panel}><div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"><div className="min-w-0 space-y-1"><p className="text-xs font-bold uppercase tracking-wide text-[#2F80ED]">{m.program} · {planLabel(m)}</p><h3 className="text-lg font-bold text-[#12395B]">{item.title}</h3><p className="text-sm text-slate-600">{timeLabel(item.time)}{w?` · ${w.durationMinutes} min`:s?.endTime?` – ${timeLabel(s.endTime)}`:""} · {w?"Self-Guided":s?.deliveryMode}</p>{s?.trainer&&<p className="text-sm text-slate-600">{s.trainer.name}{s.cohort?` · ${s.cohort.name}`:""}</p>}{!item.preview&&s?.attendance&&<p className="text-sm text-slate-600">Attendance: {s.attendance.status}{s.attendance.minutesAttended!=null?` · ${s.attendance.minutesAttended} min`:""}{s.attendance.notes?` · ${s.attendance.notes}`:""}</p>}{item.preview?<p className="text-sm text-amber-800">Preview only — training has not commenced.</p>:w&&!item.completed&&<p className="text-xs text-slate-500">{w.accessState==="Available"?`Video available until ${timeLabel(w.availableUntil.split("T")[1]??null)}`:w.accessState==="Locked"?`Video available at ${timeLabel(w.availableFrom.split("T")[1]??null)}`:"Video access has ended"}</p>}</div><div className="flex shrink-0 flex-col items-start gap-2 sm:items-end"><div className="flex flex-wrap gap-2"><span className={`rounded-full px-3 py-1 text-xs font-semibold ${item.preview?"bg-amber-50 text-amber-800":available||item.status==="Live"?"bg-green-50 text-green-700":"bg-slate-100 text-slate-700"}`}>{item.status}</span>{tab==="upcoming"&&item===next&&<span className="rounded-full bg-blue-50 px-3 py-1 text-xs text-blue-700">Up next</span>}</div>{!item.preview&&<button className={`rounded-xl px-4 py-2 text-sm font-semibold ${available?"bg-[#2F80ED] text-white":"border border-[#2F80ED] text-[#2F80ED]"}`} onClick={()=>open(m,`/${w?"self-workout":"session"}/${encodeURIComponent(item.id)}`)}>{item.completed?"View completed":available?"Start workout":tab==="past"?"View details":w?"View workout":"View session"}</button>}</div></div></article>;})}</section>)}
+      <p className="text-xs text-slate-500">Self workouts: {dateLabel(from)} – {dateLabel(to)}. Trainer-led sessions follow the published cohort schedule for your current memberships.</p>
+    </>}
+  </div>;
 }

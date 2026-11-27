@@ -47,7 +47,9 @@ export default function SelfWorkoutScheduleSettingsPage() {
     onSuccess:async()=>{
       await Promise.all([
         qc.invalidateQueries({queryKey:["self-workout-settings",enrollmentId]}),
-        qc.invalidateQueries({queryKey:["virtual-self-workouts",enrollmentId]})
+        qc.invalidateQueries({queryKey:["virtual-self-workouts",enrollmentId]}),
+        qc.invalidateQueries({queryKey:["combined-schedule"]}),
+        qc.invalidateQueries({queryKey:["dashboard-training"]})
       ]);
       navigate("/schedule");
     },

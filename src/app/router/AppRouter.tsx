@@ -3,8 +3,12 @@ import {
   Routes,
   Route,
   Navigate,
+  useParams,
+  Link,
 } from "react-router-dom";
 
+import { useEffect, type ReactNode } from "react";
+import MyProgramsPage from "../../pages/MyProgramsPage";
 import AppShell from "../../components/layout/AppShell";
 import MemberMembershipLayout from "../../components/layout/MemberMembershipLayout";
 import { useMembershipSelection } from "../../context/MembershipContext";
@@ -67,6 +71,34 @@ function ProgramMembershipRoute() {
 
   if (scheduledTrainerLed) return <ProgramPage />;
   return <MembershipRequiredRoute><ProgramPage /></MembershipRequiredRoute>;
+}
+
+// Validate explicit enrollment IDs against the authenticated member's list before
+// mounting legacy detail components. Synchronize only for their downstream links.
+function ExplicitProgramRoute({children}: {children: ReactNode}) {
+  const {enrollmentId}=useParams();
+  const {memberships,selectedEnrollmentId,loading,error,refresh,select}=useMembershipSelection();
+  const owned=memberships.some(m=>m.enrollmentId===enrollmentId);
+  useEffect(()=>{if(!loading&&!error&&owned&&enrollmentId&&selectedEnrollmentId!==enrollmentId) select(enrollmentId);},[loading,error,owned,enrollmentId,selectedEnrollmentId,select]);
+  if(loading) return <p className="p-6 text-slate-600">Checking program…</p>;
+  if(error) return <div className="p-6 text-red-700">Unable to verify your program. <button className="underline" onClick={refresh}>Retry</button></div>;
+  if(!owned) return <div className="p-6 text-slate-700">This program term is not available. <Link className="text-[#2F80ED] underline" to="/my-programs">Back to My Programs</Link></div>;
+  if(selectedEnrollmentId!==enrollmentId) return <p className="p-6 text-slate-600">Opening program…</p>;
+  return <div className="space-y-4"><Link className="text-sm font-semibold text-[#2F80ED]" to="/my-programs">← My Programs</Link><div key={enrollmentId}>{children}</div></div>;
+}
+
+// Progress and general assessment still use a legacy enrollment context. If
+// the last program visited was awaiting commencement, choose an active term
+// rather than leave a disabled Active-only query in its pending state.
+function ActiveContextRoute({children, requireActive=false}: {children: ReactNode; requireActive?: boolean}) {
+  const {memberships,selectedEnrollmentId,loading,error,refresh,select}=useMembershipSelection();
+  const active=memberships.find(m=>m.status==="Active"&&m.enrollmentId===selectedEnrollmentId)??memberships.find(m=>m.status==="Active");
+  const needsSelection=!!active&&active.enrollmentId!==selectedEnrollmentId;
+  useEffect(()=>{if(!loading&&!error&&active&&needsSelection) select(active.enrollmentId);},[loading,error,active,needsSelection,select]);
+  if(error) return <div className="p-6 text-red-700">Unable to verify your memberships. <button className="underline" onClick={refresh}>Retry</button></div>;
+  if(loading||needsSelection) return <p className="p-6 text-slate-600">Checking membership…</p>;
+  if(requireActive&&!active) return <Navigate to="/my-programs" replace />;
+  return <>{children}</>;
 }
 
 export default function AppRouter() {
@@ -151,6 +183,9 @@ export default function AppRouter() {
               />
 
               <Route path="/program-dashboard" element={<DashboardPage />} />
+              <Route path="/my-programs" element={<MyProgramsPage />} />
+              <Route path="/my-programs/:enrollmentId" element={<ExplicitProgramRoute><ProgramMembershipRoute /></ExplicitProgramRoute>} />
+              <Route path="/my-programs/:enrollmentId/training" element={<ExplicitProgramRoute><DashboardPage /></ExplicitProgramRoute>} />
 
               <Route
                 path="/schedule"
@@ -161,7 +196,7 @@ export default function AppRouter() {
 
               <Route
                 path="/progress"
-                element={<MembershipRequiredRoute><ProgressPage /></MembershipRequiredRoute>}
+                element={<ActiveContextRoute requireActive><MembershipRequiredRoute><ProgressPage /></MembershipRequiredRoute></ActiveContextRoute>}
               />
 
               <Route
@@ -177,7 +212,7 @@ export default function AppRouter() {
 
               <Route
                 path="/assessment"
-                element={<SelfAssessmentHomePage />}
+                element={<ActiveContextRoute><SelfAssessmentHomePage /></ActiveContextRoute>}
               />
 
               <Route

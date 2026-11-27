@@ -6,7 +6,9 @@ import WalletSummaryCard from "../components/wallet/WalletSummaryCard";
 import { useMembershipSelection, type ActiveMembership } from "../context/MembershipContext";
 import { getCurrentMember, getMemberProgress, getMemberSchedule, getAssessmentContext, getFreeAssessmentContext } from "../services/memberService";
 import { getSelfScheduleSettings, getVirtualWorkouts, getSelfWorkoutActivity } from "../services/selfWorkoutService";
-import { getMyPurchases, type PurchaseRecord } from "../services/purchaseHistoryService";
+import { getMyPurchases } from "../services/purchaseHistoryService";
+
+import { groupPrograms, programDetailsPath, isRenewalTerm } from "../services/programGroups";
 
 const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 const action = "inline-flex items-center rounded-xl bg-[#2F80ED] px-4 py-2.5 text-sm font-semibold text-white hover:bg-blue-600";
@@ -16,12 +18,6 @@ function dateLabel(value: string | null | undefined) {
   if (!value) return "To be confirmed";
   const date = new Date(`${value}T00:00:00`);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"});
-}
-function nextDay(value:string) {
-  const d=new Date(`${value}T00:00:00`);
-  if (Number.isNaN(d.getTime())) return "";
-  d.setDate(d.getDate()+1);
-  return iso(d);
 }
 function timeLabel(value: string | null) {
   if (!value) return "Time to be confirmed";
@@ -80,18 +76,7 @@ export default function UnifiedDashboardPage() {
   const trainingPending=training.some(q=>q.isPending);
   const trainingError=training.some(q=>q.isError);
   const history=purchases.data?.purchases??[];
-  const scheduled=history.filter(p=>p.status==="Scheduled"&&p.paymentStatus==="Paid"&&!memberships.some(m=>m.enrollmentId===p.enrollmentId));
-  const groups=new Map<string,{members:ActiveMembership[];future:PurchaseRecord[]}>();
-  function group(program:string) {
-    let item=groups.get(program);
-    if (!item) {item={members:[],future:[]};groups.set(program,item);}
-    return item;
-  }
-  memberships.forEach(m=>group(m.program).members.push(m));
-  scheduled.forEach(p=>group(p.program).future.push(p));
-  const programs=Array.from(groups.entries()).map(([program,g])=>({program,
-    members:g.members.slice().sort((a,b)=>Number(b.status==="Active")-Number(a.status==="Active")||(a.startDate||"9999").localeCompare(b.startDate||"9999")),
-    future:g.future.slice().sort((a,b)=>(a.startDate||"9999").localeCompare(b.startDate||"9999"))}));
+  const programs=groupPrograms(memberships,history);
   useEffect(()=>{
     if (hash==="#my-programs" && !loading && !error) document.getElementById("my-programs")?.scrollIntoView({block:"start"});
   },[hash,loading,error]);
@@ -127,7 +112,7 @@ export default function UnifiedDashboardPage() {
         {trainingError&&<p className="mt-3 text-sm text-amber-800" role="alert">Some program schedules could not be loaded. {next?"The displayed session may not be your earliest.":""} <button className="underline" onClick={()=>training.forEach(q=>{if(q.isError)void q.refetch();})}>Retry</button></p>}
       </section>
       {showActions&&<section className={panel}><h2 className="text-xl font-bold text-[#12395B]">Action Required</h2><div className="mt-3 divide-y divide-slate-100">
-        {memberships.filter(trainerPending).map(m=><div key={m.enrollmentId} className="py-3"><p className="font-semibold text-slate-800">{m.program} · Onboarding in progress</p><p className="text-sm text-slate-600">Our team will arrange your training. No membership days are being consumed.</p><button className={`${secondary} mt-2`} onClick={()=>openProgram(m.enrollmentId,"/program")}>View status →</button></div>)}
+        {memberships.filter(trainerPending).map(m=><div key={m.enrollmentId} className="py-3"><p className="font-semibold text-slate-800">{m.program} · Onboarding in progress</p><p className="text-sm text-slate-600">Our team will arrange your training. No membership days are being consumed.</p><button className={`${secondary} mt-2`} onClick={()=>openProgram(m.enrollmentId,programDetailsPath(m.enrollmentId))}>View status →</button></div>)}
         {memberships.map((m,i)=>training[i]?.data?.needsSchedule?<div key={m.enrollmentId} className="py-3"><p className="font-semibold">{m.program} · Set up weekly workouts</p><button className={`${secondary} mt-1`} onClick={()=>openProgram(m.enrollmentId,`/self-schedule/${encodeURIComponent(m.enrollmentId)}`)}>Set up schedule →</button></div>:null)}
         {dueAssessment&&<div className="py-3"><p className="font-semibold">{dueAssessment.c.state==="Draft"?"Continue your fitness assessment":dueAssessment.c.state==="Due"?"Fitness reassessment due":"Complete your fitness assessment"}</p><button className={`${secondary} mt-1`} onClick={()=>openProgram(dueAssessment.m.enrollmentId,assessmentPath)}>Open assessment →</button></div>}
         {freeAction&&freeContext&&<div className="py-3"><p className="font-semibold">{freeContext.state==="Draft"?"Continue your free assessment":"Discover your Fitness Score"}</p><Link className={`${secondary} mt-1 inline-block`} to={freeContext.draftAssessmentId?`/free-assessment/${encodeURIComponent(freeContext.draftAssessmentId)}`:"/free-assessment"}>Open free assessment →</Link></div>}
@@ -137,7 +122,7 @@ export default function UnifiedDashboardPage() {
         {failedAssessments&&<p className="py-3 text-sm text-red-700">Some assessment details are unavailable. <button className="underline" onClick={()=>assessments.forEach(q=>{if(q.isError)void q.refetch();})}>Retry</button></p>}
         {active.length===0&&free.isError&&<p className="py-3 text-sm text-red-700">Free assessment status unavailable. <button className="underline" onClick={()=>void free.refetch()}>Retry</button></p>}
       </div></section>}
-      <section id="my-programs" className="scroll-mt-20"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="flex items-baseline gap-2"><h2 className="text-xl font-bold text-[#12395B]">My Programs</h2><span className="text-sm text-slate-500">{programs.length} {programs.length===1?"program":"programs"}</span></div><Link to="/my-purchases" className={secondary}>Purchase history →</Link></div>
+      <section id="my-programs" className="scroll-mt-20"><div className="mb-3 flex flex-wrap items-center justify-between gap-2"><div className="flex items-baseline gap-2"><h2 className="text-xl font-bold text-[#12395B]">My Programs</h2><span className="text-sm text-slate-500">{programs.length} {programs.length===1?"program":"programs"}</span></div><Link to="/my-programs" className={secondary}>View all programs →</Link></div>
         <div className="grid gap-4 md:grid-cols-2">{programs.map(({program,members,future})=>{
           const primary=members[0];
           const nextTerm=future[0];
@@ -146,10 +131,10 @@ export default function UnifiedDashboardPage() {
             {primary&&<div><p className="text-sm font-medium text-slate-700">{planLabel(primary)}</p><p className="mt-1 text-sm text-slate-600">{primary.status==="Active"?`Valid through ${dateLabel(primary.endDate)}`:trainerPending(primary)?"Payment confirmed. Training validity has not started.":`Training starts ${dateLabel(primary.startDate)}`}</p>{primary.status==="Scheduled"&&!trainerPending(primary)&&<p className="mt-1 text-xs text-slate-500">Onboarding completed</p>}</div>}
             {members.slice(1).map(m=><div key={m.enrollmentId} className="border-t border-slate-100 pt-2 text-sm text-slate-600"><span className="font-medium">{planLabel(m)}</span> · {m.status==="Active"?`Active through ${dateLabel(m.endDate)}`:trainerPending(m)?"Onboarding":`Starts ${dateLabel(m.startDate)}`}</div>)}
             {future.length>0&&<div className={`${primary?"border-t border-slate-100 pt-3":""} space-y-1`}>{future.map(p=>{
-              const samePlan=members.some(m=>m.status==="Active"&&m.plan===p.plan&&!!m.endDate&&!!p.startDate&&p.startDate===nextDay(m.endDate));
-              return <div key={p.enrollmentId} className="text-sm"><p className="font-semibold text-emerald-700">{samePlan?"✓ Renewal confirmed":"✓ Paid upcoming term"}</p><p className="text-slate-600">{p.plan||"Membership"} · {dateLabel(p.startDate)} – {dateLabel(p.endDate)}</p></div>;
+              const samePlan=members.some(m=>isRenewalTerm(m,p));
+              return <div key={p.enrollmentId} className="text-sm"><p className="font-semibold text-emerald-700">{p.trialEnrollmentId?"✓ Paid membership confirmed":samePlan?"✓ Renewal confirmed":"✓ Paid upcoming term"}</p><p className="text-slate-600">{p.plan||"Membership"} · {dateLabel(p.startDate)} – {dateLabel(p.endDate)}</p></div>;
             })}</div>}
-            <div className="mt-auto border-t border-slate-100 pt-3">{primary?<button className={secondary} onClick={()=>openProgram(primary.enrollmentId,"/program")}>View program →</button>:nextTerm&&<Link className={secondary} to="/my-purchases">View purchase details →</Link>}</div>
+            <div className="mt-auto border-t border-slate-100 pt-3">{primary?<button className={secondary} onClick={()=>openProgram(primary.enrollmentId,programDetailsPath(primary.enrollmentId))}>View program →</button>:nextTerm&&<Link className={secondary} to="/my-purchases">View purchase details →</Link>}</div>
           </article>;
         })}</div>{programs.length===0&&!purchases.isPending&&!purchases.isError&&<p className={`${panel} text-sm text-slate-600`}>You don't have a current membership. Explore programs to get started.</p>}{purchases.isPending&&<p className="mt-2 text-sm text-slate-500">Checking upcoming paid memberships…</p>}{purchases.isError&&<p className="mt-2 text-sm text-red-700">Purchase history unavailable. <button className="underline" onClick={()=>void purchases.refetch()}>Retry</button></p>}
       </section>

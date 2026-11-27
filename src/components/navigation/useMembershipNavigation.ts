@@ -4,7 +4,7 @@ import { getCurrentProgram } from "../../services/programService";
 
 export const enrolledNavItems = [
   { label: "Dashboard", to: "/dashboard" },
-  { label: "My Programs", to: "/dashboard#my-programs" },
+  { label: "My Programs", to: "/my-programs" },
   { label: "Schedule", to: "/schedule" },
   { label: "Assessments", to: "/assessment" },
   { label: "Progress", to: "/progress" },
@@ -15,7 +15,7 @@ export const enrolledNavItems = [
 // Show informational destinations without granting session entitlements.
 export const scheduledTrainerNavItems = [
   { label: "Dashboard", to: "/dashboard" },
-  { label: "My Programs", to: "/dashboard#my-programs" },
+  { label: "My Programs", to: "/my-programs" },
   { label: "Schedule", to: "/schedule" },
   { label: "Assessments", to: "/assessment" },
   { label: "Profile", to: "/profile" },
@@ -23,6 +23,7 @@ export const scheduledTrainerNavItems = [
 
 export const freeNavItems = [
   { label: "Dashboard", to: "/dashboard" },
+  { label: "My Programs", to: "/my-programs" },
   { label: "Assessments", to: "/free-assessment" },
   { label: "Profile", to: "/profile" },
 ];
@@ -39,10 +40,10 @@ export function useMembershipNavigation() {
   });
   // Fail closed while membership status is unresolved; never label a
   // failed membership request as an assessment-only member.
-  const items = awaitingTraining ? scheduledTrainerNavItems : query.isSuccess && query.data ? enrolledNavItems :
-    query.isSuccess ? freeNavItems : [
+  const items = selection.loading || selection.error ? [
       { label: "Dashboard", to: "/dashboard" },
+      { label: "My Programs", to: "/my-programs" },
       { label: "Profile", to: "/profile" },
-    ];
+    ] : selection.memberships.some(m=>m.status==="Active") ? enrolledNavItems : selection.memberships.length ? scheduledTrainerNavItems : freeNavItems;
   return { ...query, isPending:selection.loading||query.isPending, isError:selection.error||query.isError, items };
 }

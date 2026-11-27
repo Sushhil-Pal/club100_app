@@ -5,7 +5,7 @@ import { useMembershipNavigation } from "./useMembershipNavigation";
 
 export default function DesktopSidebar() {
   const location = useLocation();
-  const isDashboard = ["/dashboard", "/schedule"].includes(location.pathname);
+  const isDashboard = ["/dashboard", "/schedule", "/my-programs", "/membership-plans", "/membership-checkout", "/wallet", "/my-purchases"].includes(location.pathname) || location.pathname.startsWith("/my-programs/");
   const { items } = useMembershipNavigation();
   return (
     <aside className="hidden min-h-screen w-64 shrink-0 border-r border-slate-200 bg-white p-6 md:block">
@@ -19,11 +19,10 @@ export default function DesktopSidebar() {
           <NavLink
             key={item.to}
             to={item.to}
-            aria-current={item.to==="/dashboard#my-programs"?(location.pathname==="/dashboard"&&location.hash==="#my-programs"?"location":false):item.to==="/dashboard"&&location.hash?false:undefined}
             className={({ isActive }) =>
               [
                 "block rounded-xl px-4 py-3 text-sm font-medium transition",
-                (item.to==="/dashboard#my-programs"?location.pathname==="/dashboard"&&location.hash==="#my-programs":item.to==="/dashboard"?isActive&&!location.hash:isActive)
+                isActive
                   ? "bg-blue-50 text-[#2F80ED]"
                   : "text-slate-600 hover:bg-slate-50",
               ].join(" ")

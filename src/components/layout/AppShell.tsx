@@ -17,7 +17,8 @@ import PushNotificationPrompt from "../push/PushNotificationPrompt";
 import ReferralClaimNotice from "../referrals/ReferralClaimNotice";
 
 export default function AppShell() {
-  const isDashboard = ["/dashboard", "/schedule"].includes(useLocation().pathname);
+  const {pathname}=useLocation();
+  const isDashboard = ["/dashboard", "/schedule", "/my-programs", "/membership-plans", "/membership-checkout", "/wallet", "/my-purchases"].includes(pathname) || pathname.startsWith("/my-programs/");
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800">
       <PwaInstallationTracker />

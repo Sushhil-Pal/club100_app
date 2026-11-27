@@ -7,6 +7,7 @@ import {
   Link,
 } from "react-router-dom";
 
+import { programSchedulePath, programDetailsPath } from "../services/programGroups";
 import PageContainer from "../components/layout/PageContainer";
 import AssessmentJourneyCard from "../components/assessment/AssessmentJourneyCard";
 import SelfWeeklyWorkouts from "../components/self/SelfWeeklyWorkouts";
@@ -399,7 +400,7 @@ export default function ProgramPage() {
                 <p className="mt-1 text-xs text-slate-500">Preview only — session joining remains restricted.</p>
               </div>)
             : <p className="text-sm text-slate-600">{onboardingComplete ? "No upcoming sessions published yet." : "Sessions appear after cohort assignment."}</p>}
-          <Link to="/schedule" className="text-sm font-semibold text-[#2F80ED]">View Schedule →</Link>
+          <Link to={selectedMembership ? programSchedulePath(selectedMembership.program) : "/schedule"} className="text-sm font-semibold text-[#2F80ED]">View Schedule →</Link>
         </section>
       </div>
     </PageContainer>;
@@ -541,7 +542,7 @@ export default function ProgramPage() {
               <p><span className="text-slate-500">Starts:</span> {formatDate(selectedMembership.startDate)}</p>
               <p><span className="text-slate-500">Ends:</span> {formatDate(selectedMembership.endDate)}</p>
             </div>
-            <Link to="/program-dashboard" className="mt-4 inline-block text-sm font-semibold text-[#2F80ED]">View training overview →</Link>
+            <Link to={selectedEnrollmentId ? `${programDetailsPath(selectedEnrollmentId)}/training` : "/program-dashboard"} className="mt-4 inline-block text-sm font-semibold text-[#2F80ED]">View training overview →</Link>
             {selectedMembership.planCode !== "self" && !selectedMembership.cohortId && (
               <p className="mt-3 text-sm text-amber-700">Live sessions are not yet assigned to this membership. A cohort and schedule must be assigned before sessions appear.</p>
             )}
@@ -751,7 +752,7 @@ export default function ProgramPage() {
             </div>
 
             <Link
-              to="/schedule"
+              to={selectedMembership ? programSchedulePath(selectedMembership.program) : "/schedule"}
               className="shrink-0 text-sm font-semibold text-[#2F80ED]"
             >
               Schedule →
@@ -789,7 +790,7 @@ export default function ProgramPage() {
               </p>
 
               <Link
-                to="/schedule"
+                to={selectedMembership ? programSchedulePath(selectedMembership.program) : "/schedule"}
                 className="mt-4 inline-block text-sm font-semibold text-[#2F80ED]"
               >
                 View Schedule →

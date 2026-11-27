@@ -463,7 +463,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
             </Link>}
 
             <Link
-              to="/schedule"
+              to={selectedMembership ? `/schedule?program=${encodeURIComponent(selectedMembership.program)}` : "/schedule"}
               className="mt-4 block text-center text-sm font-semibold text-[#2F80ED]"
             >
               View Full Schedule →
@@ -490,7 +490,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
             </p>
 
             <Link
-              to="/schedule"
+              to={selectedMembership ? `/schedule?program=${encodeURIComponent(selectedMembership.program)}` : "/schedule"}
               className="mt-5 inline-block text-sm font-semibold text-[#2F80ED]"
             >
               View Schedule →
@@ -513,7 +513,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
               <h2 className="mt-3 text-xl font-semibold text-slate-900">{selectedMembership?.program}</h2>
               <p className="mt-3 text-sm text-slate-600">{onboardingComplete ? "Training scheduled" : "Awaiting trainer and cohort assignment"}</p>
               <p className="mt-2 text-sm text-slate-600">Training progress and attendance begin when your sessions start.</p>
-              <Link to="/program" className="mt-5 inline-block text-sm font-semibold text-[#2F80ED]">View Program →</Link>
+              <Link to={selectedEnrollmentId ? `/my-programs/${encodeURIComponent(selectedEnrollmentId)}` : "/my-programs"} className="mt-5 inline-block text-sm font-semibold text-[#2F80ED]">View Program →</Link>
             </section>
           ) : program ? (
             isSelfPlan &&
@@ -538,7 +538,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
                 </p>
 
                 <Link
-                  to="/program"
+                  to={selectedEnrollmentId ? `/my-programs/${encodeURIComponent(selectedEnrollmentId)}` : "/my-programs"}
                   className="mt-6 inline-block text-sm font-semibold text-[#2F80ED]"
                 >
                   View Program →
@@ -622,7 +622,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
               </div>
 
                 <Link
-                  to="/program"
+                  to={selectedEnrollmentId ? `/my-programs/${encodeURIComponent(selectedEnrollmentId)}` : "/my-programs"}
                   className="mt-6 inline-block text-sm font-semibold text-[#2F80ED]"
                 >
                   View Program →
@@ -654,7 +654,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
               </div>
 
               <Link
-                to="/program"
+                to={selectedEnrollmentId ? `/my-programs/${encodeURIComponent(selectedEnrollmentId)}` : "/my-programs"}
                 className="mt-5 inline-block text-sm font-semibold text-[#2F80ED]"
               >
                 View Program →
@@ -952,7 +952,7 @@ function EnrolledDashboardPage({ membershipBanner }: { membershipBanner: ReactNo
 
           <div className="grid gap-3 sm:grid-cols-3">
             <Link
-              to="/schedule"
+              to={selectedMembership ? `/schedule?program=${encodeURIComponent(selectedMembership.program)}` : "/schedule"}
               className="rounded-2xl bg-white p-5 shadow-sm transition hover:shadow-md"
             >
               <p className="font-semibold text-[#12395B]">

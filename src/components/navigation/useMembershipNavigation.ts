@@ -6,6 +6,7 @@ export const enrolledNavItems = [
   { label: "Dashboard", to: "/dashboard" },
   { label: "My Programs", to: "/my-programs" },
   { label: "Schedule", to: "/schedule" },
+  { label: "Explore", to: "/explore" },
   { label: "Assessments", to: "/assessment" },
   { label: "Progress", to: "/progress" },
   { label: "Profile", to: "/profile" },
@@ -17,6 +18,7 @@ export const scheduledTrainerNavItems = [
   { label: "Dashboard", to: "/dashboard" },
   { label: "My Programs", to: "/my-programs" },
   { label: "Schedule", to: "/schedule" },
+  { label: "Explore", to: "/explore" },
   { label: "Assessments", to: "/assessment" },
   { label: "Profile", to: "/profile" },
 ];
@@ -24,6 +26,8 @@ export const scheduledTrainerNavItems = [
 export const freeNavItems = [
   { label: "Dashboard", to: "/dashboard" },
   { label: "My Programs", to: "/my-programs" },
+  { label: "Schedule", to: "/schedule" },
+  { label: "Explore", to: "/explore" },
   { label: "Assessments", to: "/free-assessment" },
   { label: "Profile", to: "/profile" },
 ];
@@ -43,6 +47,7 @@ export function useMembershipNavigation() {
   const items = selection.loading || selection.error ? [
       { label: "Dashboard", to: "/dashboard" },
       { label: "My Programs", to: "/my-programs" },
+      { label: "Explore", to: "/explore" },
       { label: "Profile", to: "/profile" },
     ] : selection.memberships.some(m=>m.status==="Active") ? enrolledNavItems : selection.memberships.length ? scheduledTrainerNavItems : freeNavItems;
   return { ...query, isPending:selection.loading||query.isPending, isError:selection.error||query.isError, items };

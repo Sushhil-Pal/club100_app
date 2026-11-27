@@ -41,9 +41,10 @@ export default function MembershipPlansPage() {
 
   return (
     <main className="mx-auto max-w-4xl px-4 py-8">
-      <Link to="/dashboard" className="text-sm font-semibold text-[#2F80ED] hover:text-[#1F6FD1]">
-        ← Dashboard
+      <Link to={params.get("program") ? `/explore/${encodeURIComponent(program)}` : "/explore"} className="text-sm font-semibold text-[#2F80ED] hover:text-[#1F6FD1]">
+        ← Explore program
       </Link>
+      <Link to="/explore" className="ml-4 text-sm font-semibold text-[#2F80ED] hover:underline">Explore programs</Link>
 
       <h1 className="mt-4 text-3xl font-bold text-[#12395B]">Choose Your Membership</h1>
       <p className="mt-2 text-slate-600">

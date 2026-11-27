@@ -18,7 +18,7 @@ import ReferralClaimNotice from "../referrals/ReferralClaimNotice";
 
 export default function AppShell() {
   const {pathname}=useLocation();
-  const isDashboard = ["/dashboard", "/schedule", "/my-programs", "/membership-plans", "/membership-checkout", "/wallet", "/my-purchases"].includes(pathname) || pathname.startsWith("/my-programs/");
+  const isDashboard = ["/dashboard", "/schedule", "/my-programs", "/explore", "/membership-plans", "/membership-checkout", "/wallet", "/my-purchases"].includes(pathname) || pathname.startsWith("/my-programs/") || pathname.startsWith("/explore/");
   return (
     <div className="min-h-screen bg-slate-50 text-slate-800">
       <PwaInstallationTracker />

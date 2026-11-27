@@ -45,7 +45,7 @@ export default function MyProgramsPage(){
         {g.future.map(p=><div key={p.enrollmentId} className="rounded-xl bg-emerald-50 p-3 text-sm"><p className="font-semibold text-emerald-800">{p.trialEnrollmentId?"Paid membership confirmed":g.members.some(m=>isRenewalTerm(m,p))?"Renewal confirmed":"Paid upcoming term"}</p><p className="mt-1 text-slate-700">{p.plan??"Membership"} · {date(p.startDate)} – {date(p.endDate)}</p><Link to="/my-purchases" className={`${link} mt-2 inline-block`}>Purchase details →</Link></div>)}
       </article>)}</div>
       {!groups.length&&purchases.isSuccess&&<div className={panel}>You do not have any current or upcoming programs.</div>}
-      <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5"><h2 className="text-xl font-bold text-[#12395B]">Discover more programs</h2><p className="mt-2 text-sm text-slate-600">Explore additional training options for your goals.</p><Link to="/membership-plans" className="mt-4 inline-flex rounded-xl bg-[#2F80ED] px-4 py-2.5 text-sm font-semibold text-white">Explore programs</Link></section>
+      <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5"><h2 className="text-xl font-bold text-[#12395B]">Discover more programs</h2><p className="mt-2 text-sm text-slate-600">Explore additional training options for your goals.</p><Link to="/explore" className="mt-4 inline-flex rounded-xl bg-[#2F80ED] px-4 py-2.5 text-sm font-semibold text-white">Explore programs</Link></section>
     </>}
   </div>;
 }

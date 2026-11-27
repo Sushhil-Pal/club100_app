@@ -94,7 +94,7 @@ export default function MyWalletPage() {
             <button type="button" disabled={!activity.data?.has_more || activity.isFetching} onClick={() => setActivityPage(p => p+1)} className="rounded-lg border border-slate-200 px-3 py-2 text-sm disabled:opacity-40">Next</button>
           </div>
         </section>
-        <Link to="/membership-plans" className="inline-block rounded-xl bg-[#2F80ED] px-5 py-3 text-sm font-semibold text-white">Explore memberships</Link>
+        <Link to="/explore" className="inline-block rounded-xl bg-[#2F80ED] px-5 py-3 text-sm font-semibold text-white">Explore memberships</Link>
       </div>
     </PageContainer>
   );

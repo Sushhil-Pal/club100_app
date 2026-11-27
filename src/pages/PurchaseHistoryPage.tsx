@@ -16,7 +16,7 @@ export default function PurchaseHistoryPage() {
       <p className="text-slate-600">Your Club100 membership purchases and upcoming start dates.</p>
       {query.isPending && <p>Loading your purchases...</p>}
       {query.isError && <p role="alert" className="text-red-700">Unable to retrieve purchase history. Please try again.</p>}
-      {query.data?.purchases.length === 0 && <div className="rounded-2xl bg-white p-6 shadow-sm">No purchases yet. <Link to="/membership-plans" className="text-teal-700 underline">Explore membership plans</Link></div>}
+      {query.data?.purchases.length === 0 && <div className="rounded-2xl bg-white p-6 shadow-sm">No purchases yet. <Link to="/explore" className="text-teal-700 underline">Explore membership plans</Link></div>}
       {query.data?.purchases.map(p=><div key={p.enrollmentId} className="rounded-2xl bg-white p-6 shadow-sm space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="text-lg font-bold text-[#12395B]">{p.program} · {onlinePlanName(p.plan)} · {p.durationMonths} {p.durationMonths === 1 ? "month" : "months"}</h2>

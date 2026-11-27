@@ -90,7 +90,7 @@ export default function MemberCheckoutPage(){
     setAwaiting(order);
     if(order.wallet_only){
       setConfirmed({enrollment:order.enrollment,status:order.status||"Paid"});setAwaiting(null);
-      await queryClient.invalidateQueries({queryKey:["my-enrollments"]});await queryClient.invalidateQueries({queryKey:["my-wallet"]});await state.refetch();refresh();setBusy(false);return;
+      await queryClient.invalidateQueries({queryKey:["my-enrollments"]});await queryClient.invalidateQueries({queryKey:["dashboard-purchases"]});await queryClient.invalidateQueries({queryKey:["member-catalogue"]});await queryClient.invalidateQueries({queryKey:["member-storefront"]});await queryClient.invalidateQueries({queryKey:["my-wallet"]});await state.refetch();refresh();setBusy(false);return;
     }
     await loadRazorpay();
     if(!["test","live"].includes(order.mode||"")||!order.key_id||!order.order_id||!order.amount||!order.currency)throw new Error("Invalid payment configuration. Payment was not opened.");
@@ -106,7 +106,7 @@ export default function MemberCheckoutPage(){
             throw new Error(result.message||"Payment needs accounting review; do not pay again");
           }
           setConfirmed({enrollment:result.enrollment,status:result.status});setAwaiting(null);
-          await queryClient.invalidateQueries({queryKey:["my-enrollments"]});await queryClient.invalidateQueries({queryKey:["my-wallet"]});await state.refetch();await hybridState.refetch();refresh();
+          await queryClient.invalidateQueries({queryKey:["my-enrollments"]});await queryClient.invalidateQueries({queryKey:["dashboard-purchases"]});await queryClient.invalidateQueries({queryKey:["member-catalogue"]});await queryClient.invalidateQueries({queryKey:["member-storefront"]});await queryClient.invalidateQueries({queryKey:["my-wallet"]});await state.refetch();await hybridState.refetch();refresh();
         }catch(e){setError(`${e instanceof Error?e.message:"Verification failed"}. If you paid, do not retry; contact support with order ${order.enrollment}.`)}
         finally{setBusy(false)}
       },modal:{ondismiss:()=>setBusy(false)},theme:{color:"#2F80ED"}});
@@ -171,13 +171,13 @@ export default function MemberCheckoutPage(){
    if(reviewed.data?.state==="paid"&&reviewed.data.enrollment){
      setConfirmed({enrollment:reviewed.data.enrollment,status:reviewed.data.status||"Scheduled"});
      setAwaiting(null);
-     await queryClient.invalidateQueries({queryKey:["my-enrollments"]});
+     await queryClient.invalidateQueries({queryKey:["my-enrollments"]});await queryClient.invalidateQueries({queryKey:["dashboard-purchases"]});await queryClient.invalidateQueries({queryKey:["member-catalogue"]});await queryClient.invalidateQueries({queryKey:["member-storefront"]});
      await queryClient.invalidateQueries({queryKey:["my-wallet"]});refresh();return;
    }
    if(updated.data?.state==="paid"&&updated.data.enrollment){
      setConfirmed({enrollment:updated.data.enrollment,status:updated.data.status||"Scheduled"});
      setAwaiting(null);
-     await queryClient.invalidateQueries({queryKey:["my-enrollments"]});await queryClient.invalidateQueries({queryKey:["my-wallet"]});refresh();
+     await queryClient.invalidateQueries({queryKey:["my-enrollments"]});await queryClient.invalidateQueries({queryKey:["dashboard-purchases"]});await queryClient.invalidateQueries({queryKey:["member-catalogue"]});await queryClient.invalidateQueries({queryKey:["member-storefront"]});await queryClient.invalidateQueries({queryKey:["my-wallet"]});refresh();
    }
  }
  return (
@@ -193,7 +193,7 @@ export default function MemberCheckoutPage(){
         <p className="mt-2 text-sm text-emerald-900">Your membership payment has been recorded.</p>
         <p className="mt-2 text-sm text-slate-700">Status: {confirmed.status}. {isSelf?"Scheduled memberships become active on their start date.":"Our team will contact you to arrange training onboarding."}</p>
         <p className="mt-2 text-xs text-slate-500">Reference: {confirmed.enrollment}</p>
-        <Link to="/dashboard" className="mt-5 inline-block rounded-xl bg-[#2F80ED] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#1F6FD1]">Go to Dashboard →</Link>
+        <Link to="/my-programs" className="mt-5 inline-block rounded-xl bg-[#2F80ED] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#1F6FD1]">Go to My Programs →</Link>
       </section>
     ) : (
       <div className="mt-6 space-y-5 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
@@ -338,7 +338,7 @@ export default function MemberCheckoutPage(){
           <section className="rounded-xl border border-emerald-200 bg-emerald-50 p-4">
             <p className="font-semibold text-emerald-900">Payment already recorded</p>
             <p className="mt-1 text-sm text-slate-700">Status: {state.data.status}</p>
-            <Link to="/dashboard" className="mt-3 inline-block text-sm font-semibold text-[#2F80ED]">Go to Dashboard →</Link>
+            <Link to="/dashboard" className="mt-3 inline-block text-sm font-semibold text-[#2F80ED]">Go to My Programs →</Link>
           </section>
         )}
         {awaiting&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Checkout reference: {awaiting.enrollment}. If payment succeeded but confirmation failed, contact Club100 support before attempting another payment.</p>}

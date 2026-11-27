@@ -136,6 +136,7 @@ export async function apiGet<T>(
   path: string
 ): Promise<T> {
   const response = await fetch(path, {
+    cache: "no-store",
     credentials: "include",
   });
 

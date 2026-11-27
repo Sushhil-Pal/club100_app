@@ -27,6 +27,8 @@ export default function LoginPage() {
       login(loginId, password),
 
     onSuccess: async (response) => {
+      await queryClient.cancelQueries();
+      queryClient.clear();
       // When an eligible existing member follows a shared link, claim before
       // any subsequent paid checkout. Failed claims must never block login.
       if (response.roles.includes("member") && response.member) {
@@ -42,8 +44,6 @@ export default function LoginPage() {
           finally { clearPendingReferral(); }
         }
       }
-      // Prevent member-specific queries from surviving an account change.
-      queryClient.clear();
       const isTrainer =
         response.roles.includes("trainer");
 

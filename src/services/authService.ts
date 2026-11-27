@@ -68,11 +68,20 @@ export type SessionStatus = {
   trainer: AuthTrainer | null;
 };
 
+// Notify other open tabs that their cookie-backed session may have changed.
+export const AUTH_SESSION_CHANGE_KEY = "club100_auth_session_change_v1";
+function sessionChanged(): void {
+  clearCsrfToken();
+  try { localStorage.setItem(AUTH_SESSION_CHANGE_KEY, `${Date.now()}-${Math.random()}`); }
+  catch { /* storage can be unavailable */ }
+}
+
 export async function login(
   loginId: string,
   password: string
 ): Promise<LoginResponse> {
-  return apiPost<LoginResponse>(
+  clearCsrfToken();
+  const result = await apiPost<LoginResponse>(
     "/api/method/club100_core.api.auth.login",
     {
       // New generic login identifier.
@@ -85,6 +94,8 @@ export async function login(
       password,
     }
   );
+  if (result.success) sessionChanged();
+  return result;
 }
 
 export async function getRegistrationContext(
@@ -101,7 +112,8 @@ export async function getRegistrationContext(
 export async function register(
   input: RegisterInput
 ): Promise<RegisterResponse> {
-  return apiPost<RegisterResponse>(
+  clearCsrfToken();
+  const result = await apiPost<RegisterResponse>(
     "/api/method/club100_core.api.auth.register",
     {
       full_name: input.fullName,
@@ -113,6 +125,8 @@ export async function register(
       referral_code: input.referralCode ?? "",
     }
   );
+  if (result.success) sessionChanged();
+  return result;
 }
 
 export async function logout(): Promise<{
@@ -124,8 +138,10 @@ export async function logout(): Promise<{
     "/api/method/club100_core.api.auth.logout"
   );
 
-  clearCsrfToken();
-
+  sessionChanged();
+  if (!result.success || (await getSessionStatus()).authenticated) {
+    throw new Error("Sign out could not be confirmed. Please try again.");
+  }
   return result;
 }
 

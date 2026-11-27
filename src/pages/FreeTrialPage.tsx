@@ -22,12 +22,13 @@ export default function FreeTrialPage() {
   const [program, setProgram] = useState("");
   const memberQuery = useQuery({queryKey:["current-member"], queryFn:getCurrentMember});
   const status = useQuery({
-    queryKey:["self-trial-context"],
+    queryKey:["self-trial-context",memberQuery.data?.id],
+    enabled:!!memberQuery.data?.id&&!memberQuery.isError,
     queryFn:()=>apiGet<TrialContext>("/api/method/club100_core.api.self_trial.self_trial_context"),
     refetchOnWindowFocus:true,
   });
   const programs = useQuery({
-    queryKey:["self-trial-programs"],
+    queryKey:["self-trial-programs",memberQuery.data?.id],
     queryFn:()=>apiGet<{programs:TrialProgram[]}>("/api/method/club100_core.api.self_trial.self_trial_programs"),
     enabled:status.data?.eligible===true,
   });

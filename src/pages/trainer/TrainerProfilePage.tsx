@@ -248,8 +248,15 @@ export default function TrainerProfilePage() {
       mutationFn:
         logout,
 
-      onSuccess: () => {
-        queryClient.clear();
+      onSuccess: async () => {
+        await queryClient.cancelQueries();
+      queryClient.clear();
+      try {
+        sessionStorage.removeItem("club100_referral_claim_notice");
+        sessionStorage.removeItem("club100_pending_referral_v1");
+        sessionStorage.removeItem("club100_post_auth_destination");
+        sessionStorage.removeItem("club100_app_registration_token");
+      } catch { /* storage optional */ }
 
         navigate(
           "/login",

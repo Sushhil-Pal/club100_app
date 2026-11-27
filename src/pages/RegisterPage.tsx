@@ -154,7 +154,8 @@ export default function RegisterPage() {
         referralCode: registrationToken ? undefined : referralCode || undefined,
       }),
 
-    onSuccess: (response) => {
+    onSuccess: async (response) => {
+      await queryClient.cancelQueries();
       // Registration logs the member in on ERP. Discard cached Guest auth state
       // before entering protected onboarding/trial routes.
       queryClient.clear();

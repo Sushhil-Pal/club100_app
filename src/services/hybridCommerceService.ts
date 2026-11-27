@@ -31,10 +31,10 @@ export function getHybridQuote(program: string, durationMonths: number) {
     `${base}checkout_quote?program=${encodeURIComponent(program)}&duration_months=${durationMonths}`
   );
 }
-export function createHybridOrder(program: string, durationMonths: number, promotionDiscount: string, walletAmount: string) {
+export function createHybridOrder(program: string, durationMonths: number, promotionDiscount: string, walletAmount: string, quotationConfirmation?: string) {
   return apiPost<MemberOrder>(`${base}create_hybrid_checkout`, {
     program, duration_months: durationMonths,
-    promotion_discount: promotionDiscount, wallet_amount: walletAmount,
+    promotion_discount: promotionDiscount, wallet_amount: walletAmount, quotation_confirmation: quotationConfirmation,
   });
 }
 export function resumeHybridOrder(enrollmentId: string) {

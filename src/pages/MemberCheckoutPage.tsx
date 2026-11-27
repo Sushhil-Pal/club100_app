@@ -2,12 +2,11 @@ import { useState, useEffect } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMembershipSelection } from "../context/MembershipContext";
-import { apiGet } from "../services/api";
-import { getCheckoutQuote, createMemberCheckout, verifyMemberCheckout, type MemberOrder, getMemberCheckoutState, resumeMemberCheckout } from "../services/commerceService";
+import { getCurrentMember } from "../services/memberService";
+import { getMemberCatalogue, getCheckoutQuote, createMemberCheckout, verifyMemberCheckout, type MemberOrder, getMemberCheckoutState, resumeMemberCheckout } from "../services/commerceService";
 import { getHybridQuote, getHybridState, createHybridOrder, resumeHybridOrder } from "../services/hybridCommerceService";
-import { ONLINE_PLANS, isOnlinePlan, onlinePlanName } from "../config/onlinePlans";
+import { isOnlinePlan, onlinePlanName } from "../config/onlinePlans";
 
-type TrialProgram = {id:string;name:string};
 type RazorpayResponse = {razorpay_payment_id:string;razorpay_order_id:string;razorpay_signature:string};
 type RazorpayInstance = {open:()=>void;on:(event:string,callback:(error:unknown)=>void)=>void};
 type RazorpayConstructor = new (options:Record<string,unknown>)=>RazorpayInstance;
@@ -37,7 +36,6 @@ export default function MemberCheckoutPage(){
  const planKey=isOnlinePlan(requestedPlan)?requestedPlan:"self";
  const isSelf=planKey==="self";
  const invalidPlan=requestedPlan!==null&&!isOnlinePlan(requestedPlan);
- const isRenewal=selected?.planCode===planKey&&!selected.isTrial&&selected.status==="Active"&&selected.program===(params.get("program")||selected.program);
  const program=params.get("program")||selected?.program||"";
  const months=Number(params.get("months")||3);
  const validMonths=[1,3,6,12].includes(months);
@@ -46,14 +44,25 @@ export default function MemberCheckoutPage(){
  const [hybridWalletInput,setHybridWalletInput]=useState("0");
  const [promotionInput,setPromotionInput]=useState("0");
  const [error,setError]=useState("");
+ const [quoteChanged,setQuoteChanged]=useState(false);
  const [confirmed,setConfirmed]=useState<{enrollment:string;status:string}|null>(null);
  const [awaiting,setAwaiting]=useState<MemberOrder|null>(null);
  const queryClient=useQueryClient();
- const programs=useQuery({queryKey:["checkout-programs"],queryFn:()=>apiGet<{programs:TrialProgram[]}>("/api/method/club100_core.api.self_trial.self_trial_programs")});
- const state=useQuery({queryKey:["member-checkout-state",program,planKey],queryFn:()=>getMemberCheckoutState(program,planKey),enabled:!!program&&!invalidPlan,retry:false,refetchOnWindowFocus:true});
- const quote=useQuery({queryKey:["checkout-quote",program,months,planKey],queryFn:()=>getCheckoutQuote(program,months,planKey),enabled:!!program&&validMonths&&!invalidPlan,retry:false});
- const hybridQuote=useQuery({queryKey:["hybrid-checkout-quote",program,months,planKey],queryFn:()=>getHybridQuote(program,months),enabled:isSelf&&!!program&&validMonths&&!invalidPlan,retry:false});
- const hybridState=useQuery({queryKey:["hybrid-checkout-state",program,planKey],queryFn:()=>getHybridState(program),enabled:isSelf&&!!program&&!invalidPlan,retry:false,refetchOnWindowFocus:true});
+ const member=useQuery({queryKey:["current-member"],queryFn:getCurrentMember});
+ const catalogue=useQuery({queryKey:["member-catalogue",member.data?.id],queryFn:getMemberCatalogue,enabled:!!member.data?.id,staleTime:0,refetchOnMount:"always",refetchOnWindowFocus:true,retry:false});
+ const rows=catalogue.data?.offerings??[];
+ const programs=Array.from(new Map(rows.map(row=>[row.program.id,row.program])).values());
+ const plans=rows.filter(row=>row.program.id===program&&isOnlinePlan(row.plan.code));
+ const offering=plans.find(row=>row.plan.code===planKey);
+ const durations=offering?.offers.map(row=>row.durationMonths)??[];
+ const catalogueReady=catalogue.isSuccess&&!catalogue.isFetching&&!catalogue.isError&&!member.isError;
+ const newCheckoutAllowed=catalogueReady&&offering?.checkoutAvailable===true&&durations.includes(months);
+
+ const state=useQuery({queryKey:["member-checkout-state",member.data?.id,program,planKey],queryFn:()=>getMemberCheckoutState(program,planKey),enabled:!!member.data?.id&&!member.isError&&!!program&&!invalidPlan,retry:false,refetchOnWindowFocus:true});
+ const quote=useQuery({queryKey:["checkout-quote",member.data?.id,program,months,planKey],queryFn:()=>getCheckoutQuote(program,months,planKey),enabled:!!member.data?.id&&!member.isError&&!!program&&validMonths&&!invalidPlan,retry:false,refetchOnWindowFocus:false,refetchOnReconnect:false});
+ const isRenewal=quote.data?.purchaseType==="renewal";
+ const hybridQuote=useQuery({queryKey:["hybrid-checkout-quote",member.data?.id,program,months,planKey],queryFn:()=>getHybridQuote(program,months),enabled:!!member.data?.id&&!member.isError&&isSelf&&!!program&&validMonths&&!invalidPlan,retry:false});
+ const hybridState=useQuery({queryKey:["hybrid-checkout-state",member.data?.id,program,planKey],queryFn:()=>getHybridState(program),enabled:!!member.data?.id&&!member.isError&&isSelf&&!!program&&!invalidPlan,retry:false,refetchOnWindowFocus:true});
  const hybridEnabled=isSelf&&hybridQuote.data?.enabled===true;
  const hybridPending=hybridState.data?.hybrid===true && hybridState.data.state!=="none";
  const hybridWallet=Number(hybridWalletInput);
@@ -70,7 +79,7 @@ export default function MemberCheckoutPage(){
    || hybridWallet>Number(hybridQuote.data?.displayedFundedBalance||0)
    || hybridGatewayDue<0 || (hybridGatewayDue>0&&hybridGatewayDue<1)
    || (hybridGatewayDue===0&&hybridPromotion>0) || !Number.isFinite(hybridGatewayDue));
- useEffect(()=>{setError("");setConfirmed(null);setAwaiting(null);setUseWallet(false);setHybridWalletInput("0");setPromotionInput("0")},[program,months,planKey]);
+ useEffect(()=>{setQuoteChanged(false);setError("");setConfirmed(null);setAwaiting(null);setUseWallet(false);setHybridWalletInput("0");setPromotionInput("0")},[member.data?.id,program,months,planKey]);
  const walletAvailable=Number(quote.data?.wallet?.available||0);
  const gross=Number(quote.data?.amountPayable||0);
  const walletApplied=!hybridEnabled&&useWallet&&quote.data?.wallet?.enabled?Math.min(walletAvailable,gross):0;
@@ -105,8 +114,8 @@ export default function MemberCheckoutPage(){
     instance.open();setBusy(false);
  }
  async function pay(resume=false){
-   if(!program||busy||invalidPlan)return;
-   if(!resume&&(!validMonths||!quote.data))return;
+   if(!member.data?.id||member.isError||!program||busy||invalidPlan)return;
+   if(!resume&&(!validMonths||!quote.data?.quotationConfirmation||quoteChanged||quote.isFetching||quote.isError||!newCheckoutAllowed))return;
    setBusy(true);setError("");
    try {
      if(hybridState.data?.state==="review"||hybridState.data?.state==="expired")
@@ -125,16 +134,31 @@ export default function MemberCheckoutPage(){
        if(!hybridEnabled)throw new Error("Hybrid checkout is currently unavailable");
        if(hybridGatewayDue===0&&hybridPromotion===0){
          // The normal wallet-only path settles with no Razorpay order.
-         order=await createMemberCheckout(program,months,hybridWallet,planKey);
+         order=await createMemberCheckout(program,months,hybridWallet,planKey,quote.data?.quotationConfirmation);
        }else{
-         order=await createHybridOrder(program,months,promotionInput,hybridWalletInput);
+         order=await createHybridOrder(program,months,promotionInput,hybridWalletInput,quote.data?.quotationConfirmation);
        }
      }else{
-       order=await createMemberCheckout(program,months,walletEligible?walletApplied:0,planKey);
+       order=await createMemberCheckout(program,months,walletEligible?walletApplied:0,planKey,quote.data?.quotationConfirmation);
      }
      await state.refetch();await hybridState.refetch();
      await launch(order);
-   }catch(e){setError(e instanceof Error?e.message:"Unable to start payment");setBusy(false)}
+   }catch(e){
+     const message=e instanceof Error?e.message:"Unable to start payment";
+     if(!resume&&message.includes("Your membership quotation has changed")){
+       setQuoteChanged(true);setError("");
+     }else{setError(message)}
+     setBusy(false);
+   }
+ }
+ async function reviewUpdatedQuote(){
+   setBusy(true);setError("");
+   try{
+     const [updated]=await Promise.all([quote.refetch(),catalogue.refetch(),state.refetch(),...(isSelf?[hybridQuote.refetch(),hybridState.refetch()]:[])]);
+     if(updated.isSuccess&&updated.data?.quotationConfirmation){
+       setUseWallet(false);setHybridWalletInput("0");setPromotionInput("0");setQuoteChanged(false);
+     }else{setError("Unable to load the updated quotation. Please try again.")}
+   }finally{setBusy(false)}
  }
  async function refreshPaymentStatus(){
    setError("");
@@ -167,30 +191,40 @@ export default function MemberCheckoutPage(){
       <section className="mt-6 rounded-2xl border border-emerald-200 bg-emerald-50 p-6 shadow-sm">
         <h2 className="text-xl font-bold text-emerald-900">Payment verified</h2>
         <p className="mt-2 text-sm text-emerald-900">Your membership payment has been recorded.</p>
-        <p className="mt-2 text-sm text-slate-700">Status: {confirmed.status}. Scheduled memberships become active on their start date.</p>
+        <p className="mt-2 text-sm text-slate-700">Status: {confirmed.status}. {isSelf?"Scheduled memberships become active on their start date.":"Our team will contact you to arrange training onboarding."}</p>
         <p className="mt-2 text-xs text-slate-500">Reference: {confirmed.enrollment}</p>
         <Link to="/dashboard" className="mt-5 inline-block rounded-xl bg-[#2F80ED] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#1F6FD1]">Go to Dashboard →</Link>
       </section>
     ) : (
       <div className="mt-6 space-y-5 rounded-2xl border border-slate-100 bg-white p-6 shadow-sm">
         <label className="block text-sm font-semibold text-[#12395B]">
-          Membership plan
-          <select className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900"
-            value={planKey} disabled={busy||!!awaiting} onChange={e=>setParams({program,months:String(months),plan:e.target.value})}>
-            {ONLINE_PLANS.map(plan=><option key={plan.code} value={plan.code}>{plan.name}</option>)}
-          </select>
-        </label>
-        <label className="block text-sm font-semibold text-[#12395B]">
           Fitness program
           <select
             className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 focus:border-[#2F80ED] focus:outline-none focus:ring-2 focus:ring-blue-100"
             value={program}
-            disabled={busy||!!awaiting}
-            onChange={e=>setParams({program:e.target.value,months:String(months),plan:planKey})}
+            disabled={busy||!!awaiting||!catalogueReady}
+            onChange={e=>{
+              const nextPlans=rows.filter(row=>row.program.id===e.target.value&&isOnlinePlan(row.plan.code));
+              const next=nextPlans.find(row=>row.plan.code===planKey)??nextPlans[0];
+              const duration=next?.offers.find(row=>row.durationMonths===months)?.durationMonths??next?.offers[0]?.durationMonths??months;
+              setParams({program:e.target.value,months:String(duration),plan:next?.plan.code??planKey});
+            }}
           >
             <option value="">Select program</option>
-            {programs.data?.programs.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
-            {program&&!programs.data?.programs.some(p=>p.id===program)&&<option value={program}>{program}</option>}
+            {programs.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}
+            {program&&!programs.some(p=>p.id===program)&&<option value={program}>{program} (unavailable)</option>}
+          </select>
+        </label>
+        <label className="block text-sm font-semibold text-[#12395B]">
+          Membership plan
+          <select className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900"
+            value={planKey} disabled={busy||!!awaiting||!catalogueReady} onChange={e=>{
+              const next=plans.find(row=>row.plan.code===e.target.value);
+              const duration=next?.offers.find(row=>row.durationMonths===months)?.durationMonths??next?.offers[0]?.durationMonths??months;
+              setParams({program,months:String(duration),plan:e.target.value});
+            }}>
+            {!offering&&<option value={planKey}>{onlinePlanName(planKey)} (unavailable)</option>}
+            {plans.map(row=><option key={row.plan.code} value={row.plan.code}>{row.plan.name}{!row.published?" (renewal only)":""}</option>)}
           </select>
         </label>
         <label className="block text-sm font-semibold text-[#12395B]">
@@ -198,24 +232,29 @@ export default function MemberCheckoutPage(){
           <select
             className="mt-2 w-full rounded-xl border border-slate-300 bg-white p-3 text-slate-900 focus:border-[#2F80ED] focus:outline-none focus:ring-2 focus:ring-blue-100"
             value={months}
-            disabled={busy||!!awaiting}
+            disabled={busy||!!awaiting||!catalogueReady}
             onChange={e=>setParams({program,months:e.target.value,plan:planKey})}
           >
-            {[1,3,6,12].map(m=><option key={m} value={m}>{m} {m===1?"month":"months"}</option>)}
+            {!durations.includes(months)&&<option value={months}>{months} months (unavailable)</option>}
+            {durations.map(m=><option key={m} value={m}>{m} {m===1?"month":"months"}</option>)}
           </select>
         </label>
 
+        {catalogue.isError&&<p role="alert" className="text-sm text-red-700">Membership choices could not be loaded. Refresh to try again. Existing payment recovery remains available.</p>}
+        {catalogueReady&&!newCheckoutAllowed&&state.data?.state==="none"&&<p role="status" className="rounded-lg bg-slate-50 p-3 text-sm text-slate-700">This membership is not currently available for {program}. Please select another membership plan or fitness program.</p>}
         {quote.isPending&&program&&<p className="text-sm text-slate-600">Calculating your price and start date…</p>}
-        {quote.isError&&<p role="alert" className="text-sm text-red-700">{quote.error instanceof Error?quote.error.message:"Unable to prepare checkout"}</p>}
-        {quote.data&&(
+        {quote.isError&&newCheckoutAllowed&&state.data?.state==="none"&&<p role="alert" className="text-sm text-red-700">Unable to prepare this checkout. Please refresh or contact Club100 support.</p>}
+        {quote.data&&!quoteChanged&&!quote.isError&&newCheckoutAllowed&&(
           <section className="space-y-3 rounded-xl bg-slate-50 p-4">
             <h2 className="font-semibold text-[#12395B]">{onlinePlanName(planKey)} · {months} {months===1?"month":"months"}</h2>
             <div className="flex items-center justify-between gap-3 text-sm text-slate-600">
               <span>Monthly equivalent</span><strong className="text-slate-900">{money(quote.data.monthlyEquivalent)}</strong>
             </div>
             <div className="flex items-center justify-between gap-3 text-sm text-slate-600">
-              <span>Membership validity</span><strong className="text-right text-[#12395B]">{isSelf ? friendlyDate(quote.data.paidStartDate) : "Begins with your first scheduled training session"}</strong>
+              <span>{isSelf?"Membership starts":"Membership validity"}</span><strong className="text-right text-[#12395B]">{isSelf ? friendlyDate(quote.data.paidStartDate) : "Begins when training commences after onboarding"}</strong>
             </div>
+            {isSelf&&<div className="flex items-center justify-between gap-3 text-sm text-slate-600"><span>Membership expires</span><strong className="text-right text-[#12395B]">{friendlyDate(quote.data.paidEndDate)}</strong></div>}
+            <p className="text-xs text-slate-500">Inclusive of applicable GST.</p>
             {!hybridEnabled&&quote.data.wallet?.enabled&&walletAvailable>0&&(
               <label className="flex items-center gap-3 rounded-lg border border-blue-100 bg-white p-3 text-sm">
                 <input type="checkbox" checked={useWallet} onChange={e=>setUseWallet(e.target.checked)}/>
@@ -230,9 +269,9 @@ export default function MemberCheckoutPage(){
                 <span className="text-2xl font-bold text-[#12395B]">{money(hybridChoice?Math.max(0,hybridGatewayDue):walletEligible?gatewayDue:quote.data.amountPayable)}</span>
               </div>
             </div>
-            {isRenewal && (
+            {isRenewal && isSelf && (
               <p className="rounded-lg bg-blue-50 p-3 text-sm leading-6 text-[#12395B]">
-                Your existing membership stays active through {friendlyDate(selected?.endDate)}.
+                {quote.data.currentMembershipEndDate&&<>Your existing membership stays active through {friendlyDate(quote.data.currentMembershipEndDate)}. </>}
                 Your renewal will begin on {friendlyDate(quote.data.paidStartDate)} after payment confirmation.
               </p>
             )}
@@ -244,7 +283,7 @@ export default function MemberCheckoutPage(){
           </section>
         )}
 
-        {hybridEnabled && quote.data && state.data?.state==="none" && !hybridPending && (
+        {hybridEnabled && quote.data && state.data?.state==="none" && !hybridPending && (Number(hybridQuote.data?.displayedFundedBalance)>0||Number(hybridQuote.data?.approvedPromotionBalance)>0||unbackedCorporate>0||unbackedReferral>0||hybridChoice) && (
           <section className="space-y-3 rounded-xl border border-slate-200 bg-slate-50 p-4">
             <h2 className="font-semibold text-[#12395B]">Wallet credits and promotions</h2>
             <p className="text-sm text-slate-600">Spendable Corporate {money(Number(hybridQuote.data?.bySource.Corporate))} · Spendable Referral {money(Number(hybridQuote.data?.bySource.Referral))}.</p>
@@ -255,25 +294,24 @@ export default function MemberCheckoutPage(){
             {(unbackedCorporate>0||unbackedReferral>0)&&(
               <p role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-sm text-amber-950">
                 Pending funding confirmation: Corporate {money(unbackedCorporate)} · Referral {money(unbackedReferral)}.
-                These allocated credits cannot be applied until the accounting source is posted. No Razorpay payment has been initiated for them.
+                These credits are not yet available to spend.
               </p>
             )}
-            <label className="block text-sm font-medium text-[#12395B]">Wallet payment (₹)
+            {(Number(hybridQuote.data?.displayedFundedBalance)>0||hybridWallet>0)&&<label className="block text-sm font-medium text-[#12395B]">Wallet payment (₹)
               <input type="number" min="0" step="0.01" max={maxHybridWallet} value={hybridWalletInput}
                 onChange={e=>setHybridWalletInput(e.target.value)}
                 className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3" />
-            </label>
-            {Number(hybridQuote.data?.approvedPromotionBalance)>0 && (
+            </label>}
+            {(Number(hybridQuote.data?.approvedPromotionBalance)>0||hybridPromotion>0) && (
               <label className="block text-sm font-medium text-[#12395B]">Promotional discount (₹)
                 <input type="number" min="0" step="0.01" max={hybridQuote.data?.approvedPromotionBalance}
                   value={promotionInput} onChange={e=>setPromotionInput(e.target.value)}
                   className="mt-2 w-full rounded-lg border border-slate-300 bg-white p-3" />
               </label>
             )}
-            <p className="text-sm text-slate-600">GST-inclusive rate {hybridQuote.data?.gstPercent}% (ERPNext configuration)</p>
+            <p className="text-sm text-slate-600">GST-inclusive rate {hybridQuote.data?.gstPercent}%</p>
             <p className="text-sm font-semibold text-[#12395B]">Estimated Razorpay amount: {money(Math.max(0,hybridGatewayDue))}</p>
             {hybridInvalid&&<p role="alert" className="text-xs text-red-700">Enter an amount not exceeding your spendable wallet credits. A zero Razorpay balance is allowed for full-wallet purchases without a promotion; other hybrid payments must leave at least ₹1.</p>}
-            <p className="text-xs text-amber-800">Unbacked Corporate/Referral credits are blocked before opening Razorpay.</p>
           </section>
         )}
         {(hybridState.data?.state==="review"||hybridState.data?.state==="expired")&&(
@@ -304,18 +342,23 @@ export default function MemberCheckoutPage(){
           </section>
         )}
         {awaiting&&<p className="rounded-lg bg-amber-50 p-3 text-sm text-amber-950">Checkout reference: {awaiting.enrollment}. If payment succeeded but confirmation failed, contact Club100 support before attempting another payment.</p>}
+        {quoteChanged&&<section role="alert" className="space-y-3 rounded-lg bg-amber-50 p-4 text-sm text-amber-900">
+          <strong>Your membership quotation has changed.</strong>
+          <p>Please review the updated price before proceeding. No new payment was initiated.</p>
+          <button type="button" disabled={busy} onClick={()=>void reviewUpdatedQuote()} className="rounded-lg border border-amber-600 px-3 py-2 font-semibold disabled:opacity-50">Review updated price</button>
+        </section>}
         {error&&<p role="alert" className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{error}</p>}
 
         <button
           type="button"
           onClick={()=>void pay(false)}
-          disabled={busy||invalidPlan||!quote.data||!!awaiting||state.isPending||(isSelf&&(hybridQuote.isPending||hybridState.isPending))||state.data?.state!=="none"||!!hybridPending||hybridInvalid||(!hybridEnabled&&useWallet&&walletApplied>0&&!walletEligible)}
+          disabled={busy||invalidPlan||quoteChanged||!quote.data?.quotationConfirmation||quote.isFetching||quote.isError||!newCheckoutAllowed||!!awaiting||state.isPending||(isSelf&&(hybridQuote.isPending||hybridState.isPending))||state.data?.state!=="none"||!!hybridPending||hybridInvalid||(!hybridEnabled&&useWallet&&walletApplied>0&&!walletEligible)}
           className="w-full rounded-xl bg-[#2F80ED] px-5 py-3 font-semibold text-white transition hover:bg-[#1F6FD1] disabled:cursor-not-allowed disabled:opacity-50"
         >
           {busy?"Processing…":quote.data?`Pay ${money(hybridChoice?Math.max(0,hybridGatewayDue):walletEligible?gatewayDue:quote.data.amountPayable)} Securely`:"Pay Securely"}
         </button>
         <p className="text-center text-xs text-slate-500">Payment is processed securely by Razorpay.</p>
-        <p className="text-xs leading-5 text-slate-500">Membership becomes active on the scheduled start date after Club100 verifies captured payment with Razorpay. Club100 does not store card details.</p>
+        <p className="text-xs leading-5 text-slate-500">{isSelf?"Membership becomes active on the scheduled start date after payment verification.":"Training validity begins when your training commences after onboarding."} Club100 does not store card details.</p>
       </div>
     )}
   </main>

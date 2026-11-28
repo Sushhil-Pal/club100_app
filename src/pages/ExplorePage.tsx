@@ -1,3 +1,4 @@
+import { useRecommendations, RecommendationCards } from "../components/recommendations/Recommendations";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
@@ -37,8 +38,11 @@ export default function ExplorePage(){
   const categories = preferredCategories.filter(c=>programs.some(p=>p.category===c));
   const currentCategory = categories.includes(category)?category:"All Programs";
   const visible = programs.filter(p=>currentCategory==="All Programs"||p.category===currentCategory);
+  const recommendations = useRecommendations();
   const ownershipReady = !!id&&!member.isError&&!loading&&!error&&purchases.isSuccess&&!purchases.isError;
   const canChoose = ownershipReady&&!purchases.isFetching&&storefront.isSuccess&&!storefront.isFetching&&!storefront.isError;
+  const recommended = canChoose && recommendations.isSuccess && !recommendations.isFetching && !recommendations.isError ? recommendations.data.filter(r=>visible.some(p=>p.id===r.programId)&&!owned.has(r.programId)&&eligibleStorefrontOffers(r.program).length>0) : [];
+  const recommendedIds=new Set(recommended.map(r=>r.programId));
   return <div className="mx-auto max-w-[1280px] space-y-5">
     <header><p className="text-xs font-bold uppercase tracking-wider text-[#2F80ED]">Discover your next step</p><h1 className="mt-2 text-3xl font-bold text-[#12395B]">Explore</h1><p className="mt-2 text-slate-600">Discover new ways to achieve your fitness and wellness goals.</p></header>
     {member.isError||storefront.isError ? <div className={panel} role="alert">Unable to load programs. <button className={link} onClick={()=>{void member.refetch();if(id)void storefront.refetch();}}>Retry</button></div> : member.isPending||storefront.isPending ? <p className={panel}>Loading programs…</p> : <>
@@ -48,7 +52,9 @@ export default function ExplorePage(){
       {(error||purchases.isError)&&<div className={panel} role="alert">Unable to check your memberships. <button className={link} onClick={()=>{refresh();void purchases.refetch();}}>Retry</button></div>}
       {!ownershipReady&&!error&&!purchases.isError&&<p className="text-sm text-slate-500">Checking your existing programs…</p>}
       {ownershipReady&&(storefront.isFetching||purchases.isFetching)&&<p className="text-sm text-slate-500" role="status">Checking current availability…</p>}
-      {(ownershipReady ? [{label:"Discover new programs",items:visible.filter(p=>!owned.has(p.id))},{label:"Your existing programs",items:visible.filter(p=>owned.has(p.id))}] : [{label:"Programs",items:visible}]).filter(section=>section.items.length>0).map(section=><section key={section.label} className="space-y-3"><h2 className="text-xl font-bold text-[#12395B]">{section.label}</h2><div className={section.label==="Discover new programs"&&section.items.length===1?"grid gap-4":"grid gap-4 sm:grid-cols-2 xl:grid-cols-3"}>
+      <RecommendationCards title="Complement your training" items={recommended.filter(r=>r.sources.includes("related"))}/>
+      <RecommendationCards title="Recommended for you" items={recommended.filter(r=>!r.sources.includes("related"))}/>
+      {(ownershipReady ? [{label:"Discover new programs",items:visible.filter(p=>!owned.has(p.id)&&!recommendedIds.has(p.id))},{label:"Your existing programs",items:visible.filter(p=>owned.has(p.id))}] : [{label:"Programs",items:visible}]).filter(section=>section.items.length>0).map(section=><section key={section.label} className="space-y-3"><h2 className="text-xl font-bold text-[#12395B]">{section.label}</h2><div className={section.label==="Discover new programs"&&section.items.length===1?"grid gap-4":"grid gap-4 sm:grid-cols-2 xl:grid-cols-3"}>
         {section.items.map(program=>{
           const group = owned.get(program.id);
           const term = group?.members[0];

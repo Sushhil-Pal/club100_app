@@ -1,3 +1,4 @@
+import Recommendations from "../components/recommendations/Recommendations";
 import { useQuery, useQueries } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { effectiveWorkoutAccess, type WorkoutWindow } from "../services/workoutAccess";
@@ -140,6 +141,7 @@ export default function UnifiedDashboardPage() {
         })}</div>{programs.length===0&&!purchases.isPending&&!purchases.isError&&<p className={`${panel} text-sm text-slate-600`}>You don't have a current membership. Explore programs to get started.</p>}{purchases.isPending&&<p className="mt-2 text-sm text-slate-500">Checking upcoming paid memberships…</p>}{purchases.isError&&<p className="mt-2 text-sm text-red-700">Purchase history unavailable. <button className="underline" onClick={()=>void purchases.refetch()}>Retry</button></p>}
       </section>
     </>}
+    <Recommendations/>
     <section className="rounded-2xl border border-blue-200 bg-blue-50 p-5"><h2 className="text-xl font-bold text-[#12395B]">Explore More</h2><p className="mt-2 text-sm text-slate-600">Discover fitness programs and training options that fit your goals.</p><div className="mt-4 flex flex-wrap items-center gap-4"><Link className={action} to="/explore">Explore programs</Link>{ready&&memberships.length===0&&<Link className={secondary} to="/free-trial">Check free trial eligibility →</Link>}</div></section>
   </div>;
 }

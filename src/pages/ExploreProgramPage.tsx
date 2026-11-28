@@ -1,3 +1,4 @@
+import Recommendations from "../components/recommendations/Recommendations";
 import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { useMembershipSelection } from "../context/MembershipContext";
@@ -34,6 +35,7 @@ export default function ExploreProgramPage(){
       <section id="training-options" className="space-y-3 scroll-mt-6"><h2 className="text-xl font-bold text-[#12395B]">Training options</h2>
       {error||purchases.isError?<p className={panel}>Unable to verify membership. <button className={link} onClick={()=>{refresh();void purchases.refetch();}}>Retry</button></p>:!ready?<p className={panel}>Checking current availability…</p>:group?<p className={panel}>You already have a current or upcoming membership. Manage your training and renewals in My Programs.</p>:!plans.length?<p className={panel}>No plans are currently available for checkout.</p>:<div className="grid gap-3 sm:grid-cols-2">{plans.map(({row,offer})=><article key={row.plan.code} className={panel+" flex flex-col gap-2"}><h3 className="text-lg font-bold text-[#12395B]">{row.plan.name}</h3><p className="text-sm text-slate-600">{row.planDescription || ONLINE_PLANS.find(p=>p.code===row.plan.code)?.description}</p>{!!row.planBenefits?.length&&<ul className="list-disc space-y-1 pl-5 text-sm text-slate-600">{row.planBenefits.map((b,i)=><li key={i}>{b}</li>)}</ul>}<div className="flex-1"/><p className="text-slate-600">From <strong className="text-xl text-[#12395B]">{money(offer.monthlyEquivalent)}</strong> /month</p><p className="text-xs text-slate-500">{offer.durationMonths} {offer.durationMonths===1?"month":"months"} · {money(offer.amountPayable)} total</p><Link to={programPlansPath(program.id,row.plan.code)} className={button}>{row.purchaseType==="renewal"?"Rejoin with this plan":"Choose plan"} →</Link></article>)}</div>}
       </section>
+      {ready&&<Recommendations programId={program.id} limit={6}/>}
     </>}
   </main>;
 }

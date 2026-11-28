@@ -1,3 +1,4 @@
+import Recommendations from "../components/recommendations/Recommendations";
 import { useMembershipSelection } from "../context/MembershipContext";
 import {
   useQuery,
@@ -533,6 +534,7 @@ export default function ProgramPage() {
           </p>
         </div>
 
+        {selectedMembership?.status === "Active" && <Recommendations programId={selectedMembership.program} limit={3}/>}
         {selectedMembership && (
           <section className="rounded-2xl bg-white p-5 shadow-sm" aria-label="Membership details">
             <h2 className="text-lg font-semibold text-[#12395B]">Membership Details</h2>

@@ -243,6 +243,7 @@ export type MemberContentAccess = {
 };
 
 export type MemberScheduleSession = {
+  sessionTitle?: string | null;
   id: string;
 
   sessionType:
@@ -330,6 +331,7 @@ export async function getMemberSchedule(enrollmentId?: string | null): Promise<M
 
 export type MemberSessionDetail = {
   session: {
+    sessionTitle?: string | null;
     id: string;
 
     sessionType:

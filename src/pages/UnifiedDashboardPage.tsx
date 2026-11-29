@@ -49,7 +49,7 @@ async function loadTraining(m: ActiveMembership, today: string, end: string): Pr
   const now = new Date();
   const nowTime = `${String(now.getHours()).padStart(2,"0")}:${String(now.getMinutes()).padStart(2,"0")}:${String(now.getSeconds()).padStart(2,"0")}`;
   return {needsSchedule:false,next:result.upcoming.filter(s=>s.sessionDate>=today && s.sessionDate<=end && !["Completed","Cancelled"].includes(s.status) && (s.sessionDate!==today || !s.endTime || timeKey(s.endTime)>nowTime || s.status==="Live")).map(s=>({
-    id:s.id,enrollmentId:m.enrollmentId,program:m.program,title:s.workoutFormat || s.program.name,date:s.sessionDate,time:s.startTime,state:m.status==="Scheduled"?"Training preview":s.status,path:m.status==="Scheduled"?`/schedule?program=${encodeURIComponent(m.program)}`:`/session/${encodeURIComponent(s.id)}`,preview:m.status==="Scheduled",
+    id:s.id,enrollmentId:m.enrollmentId,program:m.program,title:s.sessionTitle || s.workoutFormat || s.program.name,date:s.sessionDate,time:s.startTime,state:m.status==="Scheduled"?"Training preview":s.status,path:m.status==="Scheduled"?`/schedule?program=${encodeURIComponent(m.program)}`:`/session/${encodeURIComponent(s.id)}`,preview:m.status==="Scheduled",
   }))};
 }
 

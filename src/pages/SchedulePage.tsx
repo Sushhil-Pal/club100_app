@@ -33,7 +33,7 @@ export async function loadSchedule(m:ActiveMembership,from:string,to:string):Pro
   const items:Item[]=[];
   for(const tab of ["upcoming","past"] as const){
     if(preview&&tab==="past")continue;
-    for(const s of result[tab])items.push({membership:m,id:s.id,date:s.sessionDate,time:s.startTime,tab,preview,title:s.workout?.title||s.workoutFormat||s.program.name,status:preview?"Training preview":s.status,session:s});
+    for(const s of result[tab])items.push({membership:m,id:s.id,date:s.sessionDate,time:s.startTime,tab,preview,title:s.sessionTitle||s.workout?.title||s.workoutFormat||s.program.name,status:preview?"Training preview":s.status,session:s});
   }
   return {items};
 }

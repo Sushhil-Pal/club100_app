@@ -1,3 +1,4 @@
+import { TrainerGuidance } from "../../components/guidance/Guidance";
 import {
   useNavigate,
   useParams,
@@ -175,6 +176,8 @@ export default function TrainerMemberDetailPage() {
           )}
         </div>
       </div>
+
+      {memberId && <TrainerGuidance key={memberId} memberId={memberId} />}
 
       {/* Summary */}
 

@@ -1,3 +1,4 @@
+import { MemberGuidance } from "../components/guidance/Guidance";
 import Recommendations from "../components/recommendations/Recommendations";
 import { useMembershipSelection } from "../context/MembershipContext";
 import {
@@ -269,7 +270,7 @@ function WeekSessionRow({
                 ?.title ||
               session.program
                 .name
-            : session.program
+            : session.sessionTitle || session.program
                 .name}
         </p>
 
@@ -300,6 +301,7 @@ function WeekSessionRow({
 export default function ProgramPage() {
   const {memberships, selectedEnrollmentId}=useMembershipSelection();
   const selectedMembership = memberships.find(m => m.enrollmentId === selectedEnrollmentId);
+  const guided = selectedMembership?.deliveryModel === "Guided Program";
   const scheduledTrainerLed = !!selectedMembership &&
     ["group", "group-plus", "focus", "coach"].includes(selectedMembership.planCode ?? "") &&
     selectedMembership.status === "Scheduled";
@@ -338,6 +340,7 @@ export default function ProgramPage() {
       ],
 
       queryFn:()=>getAssessmentContext(selectedEnrollmentId),
+      enabled: !guided,
     });
 
   // ---------------------------------------------------------
@@ -397,7 +400,7 @@ export default function ProgramPage() {
           {onboardingComplete && scheduleQuery.data?.upcoming?.length
             ? scheduleQuery.data.upcoming.map(session => <div key={session.id} className="rounded-xl border border-slate-200 p-4">
                 <p className="font-semibold">{formatShortDate(session.sessionDate)} · {formatTime(session.startTime)}</p>
-                <p className="text-sm text-slate-600">{session.cohort?.name ?? selectedMembership!.program} · {session.trainer?.name ?? "Club100 trainer"}</p>
+                <p className="text-sm text-slate-600">{session.sessionTitle ? `${session.sessionTitle} · ` : ""}{session.cohort?.name ?? selectedMembership!.program} · {session.trainer?.name ?? "Club100 trainer"}</p>
                 <p className="mt-1 text-xs text-slate-500">Preview only — session joining remains restricted.</p>
               </div>)
             : <p className="text-sm text-slate-600">{onboardingComplete ? "No upcoming sessions published yet." : "Sessions appear after cohort assignment."}</p>}
@@ -528,28 +531,11 @@ export default function ProgramPage() {
           </h1>
 
           <p className="mt-2 text-slate-600">
-            {isSelfPlan
+            {guided ? "Your guided program, membership and sessions in one place." : isSelfPlan
               ? "Your program, membership, fitness assessment and progress in one place."
               : "Track your Club100 training journey, sessions and attendance."}
           </p>
         </div>
-
-        {selectedMembership?.status === "Active" && <Recommendations programId={selectedMembership.program} limit={3}/>}
-        {selectedMembership && (
-          <section className="rounded-2xl bg-white p-5 shadow-sm" aria-label="Membership details">
-            <h2 className="text-lg font-semibold text-[#12395B]">Membership Details</h2>
-            <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
-              <p><span className="text-slate-500">Plan:</span> <strong>{selectedMembership.plan ?? selectedMembership.planCode ?? "Club100 membership"}</strong></p>
-              <p><span className="text-slate-500">Status:</span> <strong>{selectedMembership.status}</strong></p>
-              <p><span className="text-slate-500">Starts:</span> {formatDate(selectedMembership.startDate)}</p>
-              <p><span className="text-slate-500">Ends:</span> {formatDate(selectedMembership.endDate)}</p>
-            </div>
-            <Link to={selectedEnrollmentId ? `${programDetailsPath(selectedEnrollmentId)}/training` : "/program-dashboard"} className="mt-4 inline-block text-sm font-semibold text-[#2F80ED]">View training overview →</Link>
-            {selectedMembership.planCode !== "self" && !selectedMembership.cohortId && (
-              <p className="mt-3 text-sm text-amber-700">Live sessions are not yet assigned to this membership. A cohort and schedule must be assigned before sessions appear.</p>
-            )}
-          </section>
-        )}
 
         {/* Program summary */}
 
@@ -652,7 +638,7 @@ export default function ProgramPage() {
             </div>
 
             <div className="p-6">
-              {program.pricingModel === "Society Batch" ? (
+              {guided ? <p className="text-sm text-slate-600">Guided program · Expert-led sessions</p> : program.pricingModel === "Society Batch" ? (
                 <p className="text-sm text-slate-600">
                   Onsite training · Ongoing participation
                 </p>
@@ -717,6 +703,26 @@ export default function ProgramPage() {
             </div>
           </section>
         )}
+
+        {selectedMembership && (
+          <section className="rounded-2xl bg-white p-5 shadow-sm" aria-label="Membership details">
+            <h2 className="text-lg font-semibold text-[#12395B]">Membership Details</h2>
+            <div className="mt-3 grid gap-3 text-sm sm:grid-cols-2">
+              <p><span className="text-slate-500">Plan:</span> <strong>{selectedMembership.plan ?? selectedMembership.planCode ?? "Club100 membership"}</strong></p>
+              <p><span className="text-slate-500">Status:</span> <strong>{selectedMembership.status}</strong></p>
+              <p><span className="text-slate-500">Starts:</span> {formatDate(selectedMembership.startDate)}</p>
+              <p><span className="text-slate-500">Ends:</span> {formatDate(selectedMembership.endDate)}</p>
+            </div>
+            <Link to={selectedEnrollmentId ? `${programDetailsPath(selectedEnrollmentId)}/training` : "/program-dashboard"} className="mt-4 inline-block text-sm font-semibold text-[#2F80ED]">View training overview →</Link>
+            {selectedMembership.planCode !== "self" && !selectedMembership.cohortId && (
+              <p className="mt-3 text-sm text-amber-700">Live sessions are not yet assigned to this membership. A cohort and schedule must be assigned before sessions appear.</p>
+            )}
+          </section>
+        )}
+
+        {selectedMembership && <MemberGuidance key={selectedMembership.enrollmentId} enrollmentId={selectedMembership.enrollmentId} />}
+
+        {selectedMembership?.status === "Active" && <Recommendations programId={selectedMembership.program} limit={3}/>}
 
         {isSelfPlan && assessmentContext?.enrollment?.id && (
           <TrainingJourneyCard
@@ -870,7 +876,7 @@ export default function ProgramPage() {
           </h2>
 
           <div className="mt-5 grid gap-4 sm:grid-cols-2">
-            {program.pricingModel !== "Society Batch" && (
+            {!guided && program.pricingModel !== "Society Batch" && (
             <div className="rounded-xl border border-slate-200 p-4">
               <p className="text-sm font-semibold text-slate-500">
                 Program Length
@@ -932,7 +938,7 @@ export default function ProgramPage() {
 
         {/* Club100 approach */}
 
-        <section className="rounded-2xl bg-white p-6 shadow-sm">
+        {!guided && <section className="rounded-2xl bg-white p-6 shadow-sm">
           <h2 className="text-xl font-semibold text-slate-900">
             Club100 Training
           </h2>
@@ -967,7 +973,7 @@ export default function ProgramPage() {
               )
             )}
           </div>
-        </section>
+        </section>}
       </div>
     </PageContainer>
   );

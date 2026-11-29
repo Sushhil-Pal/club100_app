@@ -1,3 +1,4 @@
+import { GuidanceAssignments } from "../../components/guidance/Guidance";
 import {
   useState,
 } from "react";
@@ -135,6 +136,8 @@ export default function TrainerMembersPage() {
           trainer profile.
         </p>
       </div>
+
+      <GuidanceAssignments />
 
       {/* ============================================
           Search

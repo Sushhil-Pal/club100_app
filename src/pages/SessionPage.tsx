@@ -360,7 +360,7 @@ export default function SessionPage() {
 
                 <h1 className="mt-5 text-3xl font-bold sm:text-4xl">
                   {
-                    session.program
+                    session.sessionTitle || session.program
                       .name
                   }
                 </h1>
@@ -806,8 +806,8 @@ export default function SessionPage() {
               {/* Standard preparation for trainer-led sessions */}
               {!isSelfGuided && session.preparation && (
                 <section className="rounded-2xl border border-white/10 bg-white/[0.06] p-6">
-                  <p className="text-xs font-semibold uppercase tracking-wide text-[#2F80ED]">Workout Format</p>
-                  <h2 className="mt-2 text-xl font-bold text-white">{session.preparation.format || "Format to be confirmed"}</h2>
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#2F80ED]">{session.sessionTitle ? "Session Preparation" : "Workout Format"}</p>
+                  <h2 className="mt-2 text-xl font-bold text-white">{session.sessionTitle || session.preparation.format || "Format to be confirmed"}</h2>
                   {session.preparation.description && <p className="mt-1 text-sm text-slate-300">{session.preparation.description}</p>}
                   <h3 className="mt-5 text-sm font-semibold text-white">What to Bring</h3>
                   {session.preparation.itemsToBring.length ? (

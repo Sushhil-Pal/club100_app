@@ -142,7 +142,7 @@ export default function TrainerSessionsPage() {
                 <div>
                   <p className="text-lg font-bold text-[#12395B]">
                     {
-                      session.program
+                      session.sessionTitle || session.program
                         .name
                     }
                   </p>

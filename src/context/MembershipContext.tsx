@@ -4,6 +4,7 @@ import { getCurrentMember } from "../services/memberService";
 import { apiGet } from "../services/api";
 
 export type ActiveMembership = {
+  deliveryModel?: "Structured Training" | "Guided Program";
   enrollmentId: string; program: string; plan: string | null;
   planCode: string | null; pricingModel: string; cohortId: string | null;
   status: string; trainingOnboardingStatus?: "Pending" | "In Progress" | "Completed" | null;

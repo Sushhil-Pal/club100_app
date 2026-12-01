@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { useQuery } from "@tanstack/react-query";
-import { getExpertAvailability, getExpertSlots, type ExpertService, type ExpertSlot } from "../services/expertService";
+import { useRef, useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useNavigate } from "react-router-dom";
+import { appointmentCheckoutPath, reserveAppointment, getExpertAvailability, getExpertSlots, type ExpertService, type ExpertSlot } from "../services/expertService";
 
 const panel = "rounded-2xl border border-slate-200 bg-white p-5 shadow-sm";
 const selectedClass = "border-[#2F80ED] bg-blue-50 text-[#12395B] ring-1 ring-[#2F80ED]";
@@ -21,7 +22,12 @@ function ExpertPhoto({expert}: {expert: ExpertService["experts"][number]}) {
 }
 const slotKey = (slot: ExpertSlot) => `${slot.expertId}:${slot.startTime}:${slot.endTime}`;
 
-export default function ExpertAvailability({ service, memberId }: { service: ExpertService; memberId: string }) {
+export default function ExpertAvailability({ service, memberId, bookingEnabled, canReserve }: { service: ExpertService; memberId: string; bookingEnabled: boolean; canReserve: boolean }) {
+  const navigate = useNavigate();
+  const qc = useQueryClient();
+  const lock = useRef(false);
+  const [reserving, setReserving] = useState(false);
+  const [reserveError, setReserveError] = useState("");
   const [expertChoice, setExpertChoice] = useState("");
   const [dateChoice, setDateChoice] = useState("");
   const [selection, setSelection] = useState("");
@@ -38,8 +44,25 @@ export default function ExpertAvailability({ service, memberId }: { service: Exp
   const query = useQuery({ queryKey: ["member-expert-slots", memberId, service.id, expert?.id, date], queryFn: () => getExpertSlots(service.id, date, expert!.id), enabled: !!expert && !!calendar.data && !calendar.isError, staleTime: 0, refetchOnMount: "always", refetchOnWindowFocus: true, retry: false });
   const slots = query.data?.slots ?? [];
   const selected = !calendar.isError && !query.isFetching && !query.isError ? slots.find(s => `${date}:${slotKey(s)}` === selection) : undefined;
+  const reserve = async () => {
+    if (lock.current || !selected || !canReserve || !query.data?.bookingEnabled || !calendar.data?.bookingEnabled || calendar.isFetching) return;
+    lock.current = true; setReserving(true); setReserveError("");
+    try {
+      const hold = await reserveAppointment(service,date,selected);
+      navigate(appointmentCheckoutPath(hold.id));
+    } catch (error) {
+      setReserveError(error instanceof Error ? error.message : "Unable to reserve appointment. Check availability again.");
+      setSelection("");
+    } finally {
+      await Promise.all([qc.invalidateQueries({queryKey:["member-current-appointment",memberId]}),qc.invalidateQueries({queryKey:["member-expert-calendar",memberId]}),qc.invalidateQueries({queryKey:["member-expert-slots",memberId]})]);
+      lock.current = false; setReserving(false);
+    }
+  };
   const groups = [{ label: "Morning", from: 0, to: 12 }, { label: "Afternoon", from: 12, to: 17 }, { label: "Evening", from: 17, to: 24 }];
   return <section className="space-y-4">
+    {reserveError && <p className="rounded-xl bg-red-50 p-3 text-sm text-red-700" role="alert">{reserveError}</p>}
+    {reserving && <p role="status" className="text-sm text-slate-600">Reserving appointment…</p>}
+    <fieldset disabled={reserving} className="space-y-4">
     <div className={panel}>
       <h2 className="mb-3 text-xl font-bold text-[#12395B]">1. Select your expert</h2>
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">{service.experts.map(e => <button key={e.id} type="button" aria-pressed={expert?.id === e.id} onClick={() => { setExpertChoice(e.id); setDateChoice(""); setSelection(""); }} className={`flex items-center gap-3 rounded-xl border p-3 text-left ${expert?.id === e.id ? selectedClass : normalClass}`}>
@@ -60,7 +83,8 @@ export default function ExpertAvailability({ service, memberId }: { service: Exp
         <div className="flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-slate-600">{dateLabel(date)}{query.data && ` · ${timezone(query.data.timezone)}`}</p><button type="button" disabled={query.isFetching || calendar.isFetching} onClick={() => {setSelection("");void calendar.refetch();if(calendar.data && !calendar.isError)void query.refetch();}} className="text-sm font-semibold text-[#2F80ED] disabled:opacity-50">Refresh availability</button></div>
         {calendar.isError ? <p role="alert" className="text-sm text-red-700">Refresh availability to continue.</p> : calendar.isPending || query.isFetching ? <p role="status">Checking availability…</p> : query.isError ? <p role="alert" className="text-sm text-red-700">Unable to load available times. Please refresh availability.</p> : !slots.length ? <p role="status" className="rounded-xl bg-slate-50 p-4 text-sm text-slate-600">No appointments available for this date. Choose another date.</p> : groups.map(group => {const items = slots.filter(s => {const h = Number(s.startTime.split(":")[0]); return h >= group.from && h < group.to;}); return items.length ? <div key={group.label} className="space-y-2"><h3 className="text-sm font-semibold text-slate-700">{group.label}</h3><div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">{items.map(s => <button key={slotKey(s)} type="button" aria-pressed={selection === `${date}:${slotKey(s)}`} onClick={() => setSelection(`${date}:${slotKey(s)}`)} className={`rounded-xl border px-3 py-2 text-sm ${selection === `${date}:${slotKey(s)}` ? selectedClass : normalClass}`}>{timeLabel(s.startTime)}</button>)}</div></div> : null;})}
       </div>
-      {selected && <div className={`${panel} space-y-3`} role="status"><h2 className="font-bold text-[#12395B]">Selected appointment</h2><p className="text-sm text-slate-700">{expert.name} · {dateLabel(date)} · {timeLabel(selected.startTime)} – {timeLabel(selected.endTime)}</p><p className="text-sm text-slate-500">{service.durationMinutes} minutes · ₹{Number(service.price).toLocaleString("en-IN")} · No slot reserved yet.</p><button type="button" disabled className="rounded-xl bg-slate-200 px-4 py-2.5 text-sm font-semibold text-slate-600">Booking coming soon</button></div>}
+      {selected && <div className={`${panel} space-y-3`} role="status"><h2 className="font-bold text-[#12395B]">Selected appointment</h2><p className="text-sm text-slate-700">{expert.name} · {dateLabel(date)} · {timeLabel(selected.startTime)} – {timeLabel(selected.endTime)}</p><p className="text-sm text-slate-500">{service.durationMinutes} minutes · ₹{Number(service.price).toLocaleString("en-IN")} · No slot reserved yet.</p><button type="button" disabled={!bookingEnabled || !canReserve || reserving || calendar.isFetching || !calendar.data?.bookingEnabled || !query.data?.bookingEnabled} onClick={()=>void reserve()} className="rounded-xl bg-[#2F80ED] px-4 py-2.5 text-sm font-semibold text-white disabled:bg-slate-200 disabled:text-slate-600">{reserving ? "Reserving…" : bookingEnabled ? "Continue to booking" : "Booking coming soon"}</button></div>}
     </>}
+    </fieldset>
   </section>;
 }

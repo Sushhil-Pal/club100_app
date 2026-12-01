@@ -11,6 +11,7 @@ import { useEffect, type ReactNode } from "react";
 import MyProgramsPage from "../../pages/MyProgramsPage";
 import ExplorePage from "../../pages/ExplorePage";
 import ExploreProgramPage from "../../pages/ExploreProgramPage";
+import AppointmentCheckoutPage from "../../pages/AppointmentCheckoutPage";
 import ExpertServicesPage from "../../pages/ExpertServicesPage";
 import AppShell from "../../components/layout/AppShell";
 import MemberMembershipLayout from "../../components/layout/MemberMembershipLayout";
@@ -230,6 +231,7 @@ export default function AppRouter() {
 
               <Route path="/explore" element={<ExplorePage />} />
               <Route path="/explore/experts" element={<ExpertServicesPage />} />
+              <Route path="/explore/experts/checkout/:appointmentId" element={<AppointmentCheckoutPage />} />
               <Route path="/explore/experts/:serviceId" element={<ExpertServicesPage />} />
               <Route path="/explore/:programId" element={<ExploreProgramPage />} />
               <Route path="/membership-plans" element={<MembershipPlansPage />} />

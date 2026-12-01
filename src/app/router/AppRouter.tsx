@@ -12,6 +12,7 @@ import MyProgramsPage from "../../pages/MyProgramsPage";
 import ExplorePage from "../../pages/ExplorePage";
 import ExploreProgramPage from "../../pages/ExploreProgramPage";
 import AppointmentCheckoutPage from "../../pages/AppointmentCheckoutPage";
+import MyAppointmentsPage from "../../pages/MyAppointmentsPage";
 import ExpertServicesPage from "../../pages/ExpertServicesPage";
 import AppShell from "../../components/layout/AppShell";
 import MemberMembershipLayout from "../../components/layout/MemberMembershipLayout";
@@ -230,6 +231,7 @@ export default function AppRouter() {
               />
 
               <Route path="/explore" element={<ExplorePage />} />
+              <Route path="/my-appointments" element={<MyAppointmentsPage />} />
               <Route path="/explore/experts" element={<ExpertServicesPage />} />
               <Route path="/explore/experts/checkout/:appointmentId" element={<AppointmentCheckoutPage />} />
               <Route path="/explore/experts/:serviceId" element={<ExpertServicesPage />} />

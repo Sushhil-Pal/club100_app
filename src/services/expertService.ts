@@ -87,3 +87,11 @@ export async function createAppointmentPayment(id:string,wallet:string) {
 export async function verifyAppointmentPayment(id:string,response:AppointmentGatewayResponse) {
   return apiPost<AppointmentPayment>(appointmentApi+"appointment_payments.verify_checkout",{appointment_id:id,razorpay_order_id:response.razorpay_order_id,razorpay_payment_id:response.razorpay_payment_id,razorpay_signature:response.razorpay_signature});
 }
+
+export type AppointmentPeriod = "upcoming" | "past" | "pending";
+export type AppointmentList = {version: number; appointments: AppointmentState[]; nextOffset: number | null};
+export async function getMemberAppointments(period: AppointmentPeriod, offset=0): Promise<AppointmentList> {
+  const data = await apiGet<AppointmentList>(appointmentApi+"appointment_holds.member_appointments?"+new URLSearchParams({period,offset:String(offset)}));
+  if (!data || data.version!==1 || !Array.isArray(data.appointments) || data.appointments.some(a=>!a.appointmentId || a.currency!=="INR" || !a.date || !a.startTime || !a.endTime) || (data.nextOffset!==null && (!Number.isInteger(data.nextOffset) || data.nextOffset<=offset))) throw new Error("Unable to retrieve appointments.");
+  return data;
+}

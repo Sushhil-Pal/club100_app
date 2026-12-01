@@ -300,6 +300,7 @@ export default function ProfilePage() {
 
   return (
     <PageContainer>
+      <div className="mb-5"><Link to="/my-appointments" className="inline-block rounded-xl border border-teal-700 px-4 py-2 font-semibold text-teal-700">My Appointments →</Link></div>
       <div className="mb-5"><Link to="/my-purchases" className="inline-block rounded-xl border border-teal-700 px-4 py-2 font-semibold text-teal-700">My purchases &amp; upcoming memberships →</Link></div>
       <div className="space-y-6">
         <div>

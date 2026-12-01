@@ -74,29 +74,40 @@ function Checkout({id,memberId}:{id:string;memberId:string}){
   const usableMax=maxWallet<gross && gross-maxWallet<1?Math.max(0,gross-1):maxWallet;
   const walletMatches=/^\d+(?:\.\d{1,2})?$/.test(walletInput.trim()) && Number(walletInput).toFixed(2)===requested;
   const canPay=held && appt?.paymentEnabled===true && q?.paymentEnabled===true && !appt.doNotRetryPayment && !appt.manualReview && !appt.paymentId && !state.isError && !state.isFetching && !quote.isError && !quote.isFetching && !base.isError && !base.isFetching && walletMatches && !!q && paise(q.walletApplied)===paise(requested) && !releasing && !paying && !submitted;
+  const canResume=appt?.status==="Payment Pending" && !appt.holdExpired && remaining>0 && appt.paymentEnabled===true && !appt.manualReview && !appt.paymentId && paise(appt.gatewayDue)>=100 && !state.isError && !state.isFetching && !paying && !releasing;
   const refreshPayment=async()=>{
     await Promise.all([state.refetch(),qc.invalidateQueries({queryKey:["member-current-appointment",memberId]}),qc.invalidateQueries({queryKey:["member-expert-calendar",memberId]}),qc.invalidateQueries({queryKey:["member-expert-slots",memberId]}),qc.invalidateQueries({queryKey:["my-wallet"]})]);
   };
-  const pay=async()=>{
-    if(!canPay || !q || paymentLock.current || releaseLock.current)return;
+  const pay=async(resume=false)=>{
+    if((resume?!canResume:!canPay || !q) || paymentLock.current || releaseLock.current)return;
     paymentLock.current=true;setPaying(true);setMessage("");
     let initiated=false;let opened=false;
     try{
-      if(paise(q.gatewayDue)>0)await loadAppointmentRazorpay();
+      if(resume || (q && paise(q.gatewayDue)>0))await loadAppointmentRazorpay();
       const freshState=await getMemberAppointment(id);
-      if(!freshState || freshState.status!=="Held" || freshState.holdExpired || freshState.remainingSeconds<=0 || !freshState.paymentEnabled || freshState.doNotRetryPayment || freshState.manualReview || freshState.paymentId)throw new Error("Appointment is no longer payable. Refresh its status.");
-      const fresh=await getAppointmentQuote(id,requested);
-      if(!fresh.paymentEnabled || ["amountPayable","walletApplied","gatewayDue","netAmount","taxAmount","gstPercent"].some(key=>Number(fresh[key as keyof typeof fresh])!==Number(q[key as keyof typeof q]))) {
-        await quote.refetch();await base.refetch();throw new Error("Your quote has changed. Review the updated amounts before paying.");
+      if(!freshState || freshState.holdExpired || freshState.remainingSeconds<=0 || !freshState.paymentEnabled || freshState.manualReview || freshState.paymentId)throw new Error("Appointment is no longer payable. Refresh its status.");
+      let fresh:{walletApplied:string;gatewayDue:string};
+      let tender=requested;
+      if(resume){
+        if(freshState.status!=="Payment Pending" || !appt || paise(freshState.walletApplied)!==paise(appt.walletApplied) || paise(freshState.gatewayDue)!==paise(appt.gatewayDue))throw new Error("Payment state changed. Refresh status.");
+        tender=freshState.walletApplied;fresh=freshState;
+      }else{
+        if(freshState.status!=="Held" || freshState.doNotRetryPayment || !q)throw new Error("Appointment is no longer payable. Refresh its status.");
+        const updated=await getAppointmentQuote(id,requested);
+        if(!updated.paymentEnabled || ["amountPayable","walletApplied","gatewayDue","netAmount","taxAmount","gstPercent"].some(key=>Number(updated[key as keyof typeof updated])!==Number(q[key as keyof typeof q]))) {
+          await quote.refetch();await base.refetch();throw new Error("Your quote has changed. Review the updated amounts before paying.");
+        }
+        fresh=updated;
       }
       initiated=true;setSubmitted(true);
-      const result=await createAppointmentPayment(id,requested);
+      const result=await createAppointmentPayment(id,tender);
       if(result?.appointmentId!==id)throw new Error("Unexpected payment response. Do not pay again.");
       if(result.status==="Confirmed" && result.success===true){await refreshPayment();return;}
       if(result.status!=="Payment Pending" || result.checkoutReady!==true || result.holdExpired || result.doNotRetryPayment || result.manualReview || result.paymentId || !result.paymentEnabled || result.currency!=="INR" || !result.orderId?.startsWith("order_") || !result.keyId?.startsWith("rzp_test_") || !Number.isSafeInteger(result.amountPaise) || result.amountPaise!==paise(fresh.gatewayDue) || (result.amountPaise ?? 0)<100 || paise(result.walletApplied)!==paise(fresh.walletApplied) || paise(result.gatewayDue)!==paise(fresh.gatewayDue))throw new Error(result.message||"Payment requires verification. Do not pay again.");
       // Revalidate the order immediately before opening the SDK. Only a fresh
       // create_checkout response, not the conservative GET flags, authorizes launch.
-      const ready=await createAppointmentPayment(id,requested);
+      const ready=await createAppointmentPayment(id,tender);
+      if(ready?.appointmentId===id && ready.status==="Confirmed" && ready.success===true){await refreshPayment();return;}
       if(ready?.appointmentId!==id || ready.status!=="Payment Pending" || ready.checkoutReady!==true || ready.holdExpired || ready.doNotRetryPayment || ready.manualReview || ready.paymentId || !ready.paymentEnabled || ready.orderId!==result.orderId || ready.keyId!==result.keyId || ready.currency!=="INR" || ready.amountPaise!==result.amountPaise || paise(ready.walletApplied)!==paise(fresh.walletApplied) || paise(ready.gatewayDue)!==paise(fresh.gatewayDue) || !window.Razorpay)throw new Error("Order requires verification. Do not pay again.");
       let callbackStarted=false;
       const instance=new window.Razorpay({key:ready.keyId,amount:ready.amountPaise,currency:ready.currency,order_id:ready.orderId,name:"Club100",description:"Expert consultation",theme:{color:"#2F80ED"},
@@ -109,7 +120,7 @@ function Checkout({id,memberId}:{id:string;memberId:string}){
             if(verified?.appointmentId!==id || verified.status!=="Confirmed" || verified.success!==true)setMessage("Payment verification or reconciliation is pending. Do not pay again.");
           }catch{setMessage("Payment verification is pending. Do not pay again. Refresh status shortly.");}
           finally{await refreshPayment();paymentLock.current=false;setPaying(false);}
-        },modal:{ondismiss:()=>{if(!callbackStarted){setMessage("Checkout closed. Check payment status before taking any further action. Do not pay again.");void refreshPayment();paymentLock.current=false;setPaying(false);}}}});
+        },modal:{ondismiss:()=>{if(!callbackStarted){setMessage("Checkout closed. Resume payment only after the server checks the existing order.");void refreshPayment();paymentLock.current=false;setPaying(false);}}}});
       instance.on("payment.failed",()=>{setMessage("Payment attempt failed or is incomplete. Do not start another payment; close checkout and check status.");});
       instance.open();opened=true;void refreshPayment();
     }catch(e){setMessage(initiated?`${errorMessage(e)} Check status before any further action. Do not pay again.`:errorMessage(e));await refreshPayment();}
@@ -117,7 +128,7 @@ function Checkout({id,memberId}:{id:string;memberId:string}){
   };
   return <div className="mx-auto max-w-3xl space-y-4">
     <Link to={back} className="text-sm font-semibold text-[#2F80ED]">← Back to expert services</Link>
-    <header><p className="text-xs font-bold uppercase tracking-wider text-[#2F80ED]">Book an Expert</p><h1 className="mt-2 text-3xl font-bold text-[#12395B]">Appointment checkout</h1></header>
+    <header><p className="text-xs font-bold uppercase tracking-wider text-[#2F80ED]">Book an Expert</p><h1 className="mt-2 text-3xl font-bold text-[#12395B]">{appt?.status==="Confirmed"?"Appointment confirmed":"Appointment checkout"}</h1></header>
     {state.isError ? <div className={panel} role="alert">{errorMessage(state.error)} <button className="font-semibold text-[#2F80ED]" onClick={()=>void state.refetch()}>Retry</button></div> : !appt ? <p className={panel} role="status">Loading appointment…</p> : <>
       <AppointmentSummary appt={appt}/>
       {held ? <>
@@ -131,8 +142,8 @@ function Checkout({id,memberId}:{id:string;memberId:string}){
           <button type="button" disabled={!canPay} onClick={()=>void pay()} className={`${button} w-full`}>{paying?"Processing payment…":submitted?"Payment status pending":q?paise(q.gatewayDue)===0?`Pay ${money(q.walletApplied)} with wallet`:`Pay ${money(q.gatewayDue)} online`:"Proceed to payment"}</button>{!walletMatches && <p className="text-xs text-slate-600">Apply the wallet amount before proceeding.</p>}{submitted && <button type="button" className="text-sm font-semibold text-[#2F80ED]" onClick={()=>void refreshPayment()}>Refresh payment status</button>}<p className="text-xs text-slate-500">Online payment is processed using Razorpay test mode in this local UAT.</p>
         </section>
         <button type="button" disabled={releasing||paying||submitted||state.isFetching} onClick={()=>void release()} className="rounded-xl border border-slate-300 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 disabled:opacity-50">{releasing?"Releasing…":"Cancel and release appointment"}</button>
-      </> : <section className={`${panel} space-y-3`}><h2 className="text-lg font-bold text-[#12395B]">{appt.status==="Review"?"Payment under review":appt.status==="Confirmed"?"Appointment confirmed":appt.status==="Ordering"||appt.status==="Payment Pending"?"Payment verification pending":appt.status==="Released"?"Appointment released":"Appointment hold expired"}</h2><p className="text-sm text-slate-600">{appt.status==="Review"||appt.status==="Ordering"||appt.status==="Payment Pending"?"Do not pay again or start a new appointment. Your existing payment must be verified or reconciled.":appt.status==="Confirmed"?"Your appointment has been confirmed.":"Return to the service to select a new appointment."}</p>{(appt.status==="Confirmed"||appt.status==="Payment Pending"||appt.status==="Review") && <><Line label="Wallet applied" value={money(appt.walletApplied)}/><Line label="Online amount" value={money(appt.gatewayDue)}/></>}{appt.paymentId && <p className="break-all text-xs text-slate-500">Payment reference: {appt.paymentId}</p>}{appt.invoice && <p className="text-xs text-slate-500">Invoice: {appt.invoice}</p>}<button className={button} disabled={state.isFetching} onClick={()=>void state.refetch()}>Refresh status</button></section>}
-      {message && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{message}</p>}
+      </> : <section className={`${panel} space-y-3`}><h2 className="text-lg font-bold text-[#12395B]">{appt.status==="Review"?"Payment under review":appt.status==="Confirmed"?"Appointment confirmed":appt.status==="Ordering"||appt.status==="Payment Pending"?"Payment verification pending":appt.status==="Released"?"Appointment released":"Appointment hold expired"}</h2><p className="text-sm text-slate-600">{appt.status==="Review"||appt.status==="Ordering"||appt.status==="Payment Pending"?(appt.status==="Payment Pending" && !appt.holdExpired && remaining>0 && !appt.paymentId?"You can check and resume the existing order. If payment was already made, the server will verify it instead.":"Do not pay again or start a new appointment. Your existing payment must be verified or reconciled."):appt.status==="Confirmed"?"Your appointment has been confirmed.":"Return to the service to select a new appointment."}</p>{(appt.status==="Confirmed"||appt.status==="Payment Pending"||appt.status==="Review") && <><Line label="Wallet applied" value={money(appt.walletApplied)}/><Line label="Online amount" value={money(appt.gatewayDue)}/></>}{appt.paymentId && <p className="break-all text-xs text-slate-500">Payment reference: {appt.paymentId}</p>}{appt.invoice && <p className="text-xs text-slate-500">Invoice: {appt.invoice}</p>}{appt.status==="Confirmed"?<div className="space-y-3"><p className="rounded-xl bg-emerald-50 p-3 font-semibold text-emerald-800" role="status">✓ Booking successful</p><Link to={back} className={`${button} inline-block`}>Book another appointment</Link></div>:<div className="flex flex-wrap gap-2">{appt.status==="Payment Pending" && !appt.holdExpired && remaining>0 && !appt.paymentId && <button type="button" className={button} disabled={!canResume} onClick={()=>void pay(true)}>{paying?"Checking payment…":"Check and resume payment"}</button>}<button className="rounded-xl border border-slate-300 px-4 py-2.5 text-sm font-semibold" disabled={state.isFetching||paying} onClick={()=>void refreshPayment()}>Refresh status</button>{(appt.status==="Expired"||appt.status==="Released") && <Link to={back} className={`${button} inline-block`}>Choose another appointment</Link>}</div>}</section>}
+      {message && appt.status!=="Confirmed" && <p role="alert" className="rounded-xl bg-red-50 p-3 text-sm text-red-700">{message}</p>}
     </>}
   </div>;
 }

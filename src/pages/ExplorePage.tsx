@@ -45,6 +45,10 @@ export default function ExplorePage(){
   const recommendedIds=new Set(recommended.map(r=>r.programId));
   return <div className="mx-auto max-w-[1280px] space-y-5">
     <header><p className="text-xs font-bold uppercase tracking-wider text-[#2F80ED]">Discover your next step</p><h1 className="mt-2 text-3xl font-bold text-[#12395B]">Explore</h1><p className="mt-2 text-slate-600">Discover new ways to achieve your fitness and wellness goals.</p></header>
+    <section className="rounded-2xl border border-blue-100 bg-blue-50 p-5 sm:flex sm:items-center sm:justify-between sm:gap-5">
+      <div className="space-y-1"><p className="text-xs font-bold uppercase tracking-wider text-[#2F80ED]">One-on-one consultations</p><h2 className="text-xl font-bold text-[#12395B]">Book an Expert</h2><p className="text-sm text-slate-600">Discover personalised fitness and wellness guidance from our experts.</p></div>
+      <Link to="/explore/experts" className={`${button} mt-4 shrink-0 sm:mt-0`}>Explore services →</Link>
+    </section>
     {member.isError||storefront.isError ? <div className={panel} role="alert">Unable to load programs. <button className={link} onClick={()=>{void member.refetch();if(id)void storefront.refetch();}}>Retry</button></div> : member.isPending||storefront.isPending ? <p className={panel}>Loading programs…</p> : <>
       <div className="flex flex-wrap gap-2" aria-label="Program categories">
         {["All Programs",...categories].map(c=><button type="button" key={c} aria-pressed={currentCategory===c} onClick={()=>setCategory(c)} className={`rounded-full border px-4 py-2 text-sm font-semibold transition ${currentCategory===c?"border-[#2F80ED] bg-[#2F80ED] text-white":"border-slate-200 bg-white text-slate-700 hover:border-blue-300"}`}>{c}</button>)}

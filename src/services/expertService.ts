@@ -41,7 +41,7 @@ export async function getExpertAvailability(service: string, trainer: string, fr
 
 
 export type AppointmentState = {
-  appointmentId: string; status: string; holdExpired: boolean; expiresAt: string;
+  appointmentId: string; status: string; deliveryOutcome?: string | null; holdExpired: boolean; expiresAt: string;
   remainingSeconds: number; service: string; serviceName: string; expertId: string; expertName: string;
   date: string; startTime: string; endTime: string; durationMinutes: number; amountPayable: string;
   currency: string; timezone: string; walletApplied: string; gatewayDue: string;

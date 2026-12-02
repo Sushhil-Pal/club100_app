@@ -1,3 +1,4 @@
+import TrainerAppointmentDetailPage from "../../pages/trainer/TrainerAppointmentDetailPage";
 import {
   BrowserRouter,
   Routes,
@@ -278,6 +279,7 @@ export default function AppRouter() {
           }
         >
           <Route element={<TrainerAppShell />}>
+            <Route path="/trainer/appointment/:appointmentId" element={<TrainerAppointmentDetailPage />} />
             <Route
               path="/trainer"
               element={<TrainerTodayPage />}

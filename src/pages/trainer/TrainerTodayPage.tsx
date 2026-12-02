@@ -1,3 +1,5 @@
+import { appointmentDateLabel,appointmentTimeLabel } from "../../utils/appointmentFormatting";
+import { getTrainerAppointments } from "../../services/trainerAppointmentService";
 import {
   useNavigate,
 } from "react-router-dom";
@@ -79,6 +81,9 @@ export default function TrainerTodayPage() {
         getTrainerToday,
     });
 
+  const appointmentQuery=useQuery({queryKey:["trainer-appointments-up-next"],queryFn:()=>getTrainerAppointments()});
+  const nextAppointment=appointmentQuery.data?.appointments[0];
+
   if (todayQuery.isLoading) {
     return (
       <div className="rounded-2xl bg-white p-6 shadow-sm">
@@ -133,6 +138,10 @@ export default function TrainerTodayPage() {
         </p>
       </div>
 
+      <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5">
+        <h2 className="font-bold text-[#12395B]">Next expert consultation</h2>
+        {appointmentQuery.isPending?<p className="text-sm">Loading consultations…</p>:appointmentQuery.isError?<p role="alert" className="text-sm text-red-700">Could not load consultations. <button onClick={()=>void appointmentQuery.refetch()}>Retry</button></p>:nextAppointment?<div className="mt-2 space-y-1"><p className="font-semibold">{nextAppointment.serviceName}</p><p className="text-sm text-slate-600">{nextAppointment.memberName} · {appointmentDateLabel(nextAppointment.date)} · {appointmentTimeLabel(nextAppointment.startTime)} – {appointmentTimeLabel(nextAppointment.endTime)}</p><button className="mt-2 text-sm font-semibold text-[#2F80ED]" onClick={()=>navigate(`/trainer/appointment/${nextAppointment.id}`)}>View appointment →</button></div>:<p className="text-sm text-slate-500">No upcoming consultations.</p>}
+      </section>
       {/* Summary */}
 
       <div className="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">

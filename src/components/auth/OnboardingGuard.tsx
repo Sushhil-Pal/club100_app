@@ -1,9 +1,12 @@
-import { Navigate, Outlet } from "react-router-dom";
+import { Navigate, Outlet, useLocation } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
+
+import { expertAuthDestination } from "../../utils/postAuthDestination";
 
 import { getCurrentMember } from "../../services/memberService";
 
 export default function OnboardingGuard() {
+  const location = useLocation();
   const memberQuery = useQuery({
     queryKey: ["current-member"],
     queryFn: getCurrentMember,
@@ -46,6 +49,15 @@ export default function OnboardingGuard() {
     member.onboardingStatus !==
     "Completed"
   ) {
+    const path = location.pathname;
+    // Appointment-only customers do not need a fitness profile.
+    // Authentication and member-role checks remain in the parent routes.
+    if (expertAuthDestination(path) ||
+        /^\/explore\/experts\/checkout\/[^/]+$/.test(path) ||
+        ["/my-appointments", "/wallet", "/profile", "/explore"].includes(path) ||
+        /^\/explore\/[^/]+$/.test(path)) {
+      return <Outlet />;
+    }
     return (
       <Navigate
         to="/onboarding"

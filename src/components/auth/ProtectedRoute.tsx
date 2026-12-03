@@ -7,6 +7,9 @@ import {
 
 import { useQuery } from "@tanstack/react-query";
 
+import { expertAuthDestination } from "../../utils/postAuthDestination";
+import { normalizedReferralCode } from "../../utils/referralAttribution";
+
 import { getSessionStatus } from "../../services/authService";
 
 type ProtectedRouteProps = {
@@ -60,9 +63,15 @@ export default function ProtectedRoute({
   }
 
   if (!sessionQuery.data?.authenticated) {
+    const target = expertAuthDestination(location.pathname);
+    const params = new URLSearchParams();
+    if (target) params.set("next", target);
+    const referral = normalizedReferralCode(new URLSearchParams(location.search).get("ref"));
+    if (target && referral) params.set("ref", referral);
+    const loginPath = target ? `/login?${params.toString()}` : "/login";
     return (
       <Navigate
-        to={location.pathname === "/free-trial" ? "/register?next=%2Ffree-trial" : "/login"}
+        to={location.pathname === "/free-trial" ? "/register?next=%2Ffree-trial" : loginPath}
         replace
         state={{
           from: location.pathname,

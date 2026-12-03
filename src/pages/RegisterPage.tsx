@@ -12,7 +12,7 @@ import {
   useNavigate,
 } from "react-router-dom";
 
-import { captureAssessmentDestination, consumePostAuthDestination, assessmentAuthLink } from "../utils/postAuthDestination";
+import { captureAssessmentDestination, consumePostAuthDestination, assessmentAuthLink, expertAuthDestination, postAuthDestination } from "../utils/postAuthDestination";
 import { captureReferralFromSearch, clearPendingReferral, withPendingReferral } from "../utils/referralAttribution";
 import { validateReferralCode } from "../services/referralService";
 
@@ -170,7 +170,8 @@ export default function RegisterPage() {
       if (
         response.member &&
         response.member.onboardingStatus !==
-          "Completed"
+          "Completed" &&
+        (registrationToken || !expertAuthDestination(postAuthDestination()))
       ) {
         navigate(
           "/onboarding",

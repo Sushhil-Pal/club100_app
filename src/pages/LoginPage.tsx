@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate } from "react-router-dom";
 
-import { captureAssessmentDestination, consumePostAuthDestination, assessmentAuthLink } from "../utils/postAuthDestination";
+import { captureAssessmentDestination, consumePostAuthDestination, assessmentAuthLink, expertAuthDestination, postAuthDestination } from "../utils/postAuthDestination";
 import { captureReferralFromSearch, clearPendingReferral, pendingReferralCode, withPendingReferral } from "../utils/referralAttribution";
 import { claimMyReferral } from "../services/referralService";
 
@@ -76,7 +76,8 @@ export default function LoginPage() {
       ) {
         if (
           response.member.onboardingStatus !==
-          "Completed"
+          "Completed" &&
+          !expertAuthDestination(postAuthDestination())
         ) {
           navigate(
             "/onboarding",
